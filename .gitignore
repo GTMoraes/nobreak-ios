@@ -1,0 +1,18 @@
+# gerados no build (GitHub Actions)
+Nobreak.xcodeproj/
+App/Info.plist
+build/
+Payload/
+*.ipa
+*.log
+# logs do build que você baixa para eu ler
+logs/
+.DS_Store
+# a ponte grava o workflow aqui; ele vai para .github/workflows (ver LEIA-ME.md)
+PARA-A-PASTA-*/
+# nunca no repositório público (a chave do nobreak fica só no ESP, no Worker e no Keychain do iPhone)
+.env
+.env.*
+*.p8
+*.p12
+*.mobileprovision

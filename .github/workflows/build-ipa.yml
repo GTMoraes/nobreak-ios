@@ -1,0 +1,179 @@
+# Vai em .github/workflows/build-ipa.yml (a ponte não grava dentro de .github; mova com Move-Item, ver LEIA-ME.md)
+name: Gerar o IPA (AltStore)
+
+# Compila o app num macOS do GitHub, sem assinatura, e publica o .ipa num Release.
+# Quem assina e instala é o AltStore, no iPhone (com o Apple ID).
+
+on:
+  push:
+    paths-ignore:
+      - '**/*.md'
+      - 'ferramentas/**'
+  workflow_dispatch:
+
+concurrency:
+  group: build-ipa
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # para criar o Release com o .ipa
+
+jobs:
+  ipa:
+    # Imagem com Xcode 27 e o SDK do iOS 27 (a mesma do Adaptador DeWalt)
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Escolher o Xcode mais novo
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; else echo "uso o Xcode padrao da imagem"; fi
+          xcodebuild -version
+          echo "SDK do iOS: $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      - name: Conferir quais .swift entram no build
+        # O XcodeGen compila SO a pasta App/ (project.yml). Um .swift em outra pasta e ignorado
+        # em silencio e o build sai verde com o codigo velho.
+        run: |
+          set -euo pipefail
+          echo "=== commit: $(git rev-parse --short HEAD) - $(git log -1 --format='%cd %s' --date=iso)"
+          for f in App/*.swift; do
+            printf "  %-30s %7s bytes  md5 %s\n" "$f" "$(wc -c < "$f" | tr -d ' ')" "$(md5 -q "$f" | cut -c1-8)"
+          done
+          FORA="$(find . -name '*.swift' -not -path './App/*' -not -path './build*' -not -path './.git/*')"
+          if [ -n "$FORA" ]; then
+            echo "!!! .swift FORA da pasta App/ (o build ignora):"
+            echo "$FORA"
+            exit 1
+          fi
+
+      - name: Conferir os UUIDs do Bluetooth (os mesmos do firmware) e que todos sao descobertos
+        # Caracteristica declarada mas fora do discoverCharacteristics fica nil para sempre, e o build passa.
+        run: |
+          python3 - <<'PY'
+          import re, sys, pathlib
+          p = pathlib.Path("App/Protocolo.swift").read_text()
+          b = pathlib.Path("App/Bluetooth.swift").read_text()
+          decl = dict(re.findall(r'static let (\w+) = CBUUID\(string: "([0-9A-Fa-f-]+)"\)', p))
+          fim = "-307E-4F0B-99FA-984CDD9FE1BB"
+          esperado = {"servico": "C7360001" + fim, "estado": "C7360002" + fim, "evento": "C7360003" + fim,
+                      "comando": "C7360004" + fim, "resposta": "C7360005" + fim}
+          if {k: v.upper() for k, v in decl.items()} != esperado:
+              sys.exit(f"!!! UUIDs diferentes do firmware (ble.cpp / PROTOCOLO.md): {decl}")
+          m = re.search(r"discoverCharacteristics\(\[([^\]]*)\]", b)
+          if not m:
+              sys.exit("!!! discoverCharacteristics nao encontrado em Bluetooth.swift")
+          listadas = {x.strip().replace("UUIDs.", "") for x in m.group(1).split(",")}
+          faltando = sorted(set(esperado) - {"servico"} - listadas)
+          print("descobertas:", sorted(listadas))
+          if faltando:
+              sys.exit(f"!!! declaradas mas NAO descobertas: {faltando}")
+          PY
+
+      - name: Carimbar a versao no app
+        # O app mostra este carimbo no rodape do Painel e em Ajustes > Sobre.
+        run: |
+          set -euo pipefail
+          QUANDO="$(TZ=America/Recife date '+%d/%m %H:%M')"
+          cat > App/BuildInfo.swift <<EOS
+          // Gerado pelo workflow a cada build - nao edite.
+          enum BuildInfo {
+              static let commit = "${GITHUB_SHA::7}"
+              static let date   = "$QUANDO"
+              static let run    = "${GITHUB_RUN_NUMBER}"
+          }
+          EOS
+          cat App/BuildInfo.swift
+
+      - name: Gerar o projeto (XcodeGen)
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Compilar sem assinatura
+        run: |
+          set -o pipefail
+          xcodebuild -project Nobreak.xcodeproj -scheme Nobreak \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            build 2>&1 | tee xcodebuild.log | grep -E "error:|warning: .*(deprecated|unavailable)|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" xcodebuild.log
+
+      - name: Conferir o Info.plist do app (segundo plano, Bluetooth, nobreak://, icone)
+        run: |
+          python3 - <<'PY'
+          import plistlib, pathlib, sys
+          app = pathlib.Path("build/Build/Products/Release-iphoneos/Nobreak.app")
+          d = plistlib.loads((app / "Info.plist").read_bytes())
+          erros = []
+          if "bluetooth-central" not in d.get("UIBackgroundModes", []):
+              erros.append("falta UIBackgroundModes bluetooth-central (sem ele, nada de aviso em segundo plano)")
+          if not d.get("NSBluetoothAlwaysUsageDescription"):
+              erros.append("falta NSBluetoothAlwaysUsageDescription (o iOS fecha o app ao usar o Bluetooth)")
+          esquemas = [s for t in d.get("CFBundleURLTypes", []) for s in t.get("CFBundleURLSchemes", [])]
+          if "nobreak" not in esquemas:
+              erros.append("falta o esquema nobreak:// (o toque no Bark nao abre o app)")
+          prim = d.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
+          if not prim.get("CFBundleIconFiles") and not prim.get("CFBundleIconName"):
+              erros.append("Info.plist sem o icone")
+          print("versao", d.get("CFBundleShortVersionString"), "build", d.get("CFBundleVersion"), "| id", d.get("CFBundleIdentifier"))
+          if erros:
+              sys.exit("!!! " + "\n!!! ".join(erros))
+          print("OK")
+          PY
+
+      - name: Empacotar o .ipa
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/Nobreak.app"
+          rm -rf Payload Nobreak.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          rm -rf Payload/Nobreak.app/_CodeSignature
+          zip -qry Nobreak.ipa Payload
+          ls -lh Nobreak.ipa
+
+      - name: Publicar o .ipa num Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          QUANDO="$(TZ=America/Recife date '+%d/%m/%Y %H:%M')"
+          gh release create "$TAG" Nobreak.ipa \
+            --target "$GITHUB_SHA" --latest \
+            --title "Nobreak build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" \
+            --notes "IPA sem assinatura, gerado em $QUANDO. Instale pelo AltStore, que assina com o seu Apple ID."
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Nobreak.ipa"
+          ULTIMO="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Nobreak.ipa"
+          {
+            echo "## Nobreak build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})"
+            echo ""
+            echo "No iPhone, abra no Safari para instalar pelo AltStore:"
+            echo ""
+            echo "    altstore://install?url=$URL"
+            echo ""
+            echo "Link fixo, sempre o build mais novo (bom para guardar):"
+            echo ""
+            echo "    altstore://install?url=$ULTIMO"
+            echo ""
+            echo "O rodape do Painel do app mostra: build ${GITHUB_RUN_NUMBER} · ${GITHUB_SHA::7}."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Resumo dos erros (se falhar)
+        if: failure()
+        run: |
+          [ -f xcodebuild.log ] && grep -n "error:" xcodebuild.log | head -80 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs
+          path: xcodebuild.log
+          if-no-files-found: ignore

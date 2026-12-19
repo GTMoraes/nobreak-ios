@@ -1,0 +1,266 @@
+import SwiftUI
+
+struct PainelView: View {
+    @Environment(Nobreak.self) private var nobreak
+    @Binding var aba: Int
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                GlassEffectContainer(spacing: 16) {
+                    VStack(spacing: 16) {
+                        cabecalho
+                        if let e = nobreak.estado {
+                            situacao(e)
+                            entrada(e)
+                            HStack(alignment: .top, spacing: 16) {
+                                carga(e)
+                                bateria(e)
+                            }
+                            if e.naBateria { saida(e) }
+                            ultimosEventos
+                            rodape(e)
+                        } else {
+                            semDados
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 24)
+                }
+            }
+            .refreshable {
+                if let k = Chaveiro.chave, !nobreak.conectadoPorBluetooth { await nobreak.leInternet(k) }
+            }
+            .navigationTitle("Nobreak")
+            .telaEscura()
+        }
+    }
+
+    // MARK: partes
+
+    private var cabecalho: some View {
+        HStack(spacing: 10) {
+            Image(systemName: iconeConexao)
+            Text(textoConexao).font(.subheadline.weight(.semibold))
+            Spacer()
+            if let t = nobreak.atualizadoEm {
+                Text(t, style: .time).font(.caption).foregroundStyle(Tema.texto2)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .capsule)
+    }
+
+    private var iconeConexao: String {
+        switch nobreak.origem {
+        case .bluetooth: return "antenna.radiowaves.left.and.right"
+        case .internet: return "globe"
+        case .nenhuma: return nobreak.ble == .desligado ? "antenna.radiowaves.left.and.right.slash" : "magnifyingglass"
+        }
+    }
+
+    private var textoConexao: String {
+        switch nobreak.origem {
+        case .bluetooth: return "Pelo Bluetooth"
+        case .internet: return nobreak.workerOnline ? "Pela internet" : "Pela internet (sem notícia do ESP)"
+        case .nenhuma:
+            if let erro = nobreak.internetErro, nobreak.ble != .conectado { return erro }
+            return nobreak.ble.texto
+        }
+    }
+
+    private func situacao(_ e: EstadoNobreak) -> some View {
+        let (texto, cor, icone) = resumo(e)
+        return HStack(spacing: 12) {
+            Image(systemName: icone)
+                .font(.title2)
+                .foregroundStyle(cor)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(texto).font(.title3.weight(.semibold))
+                if let extra = detalheSituacao(e) {
+                    Text(extra).font(.subheadline).foregroundStyle(Tema.texto2)
+                }
+            }
+            Spacer()
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular.tint(cor.opacity(0.25)), in: .rect(cornerRadius: 24))
+    }
+
+    private func resumo(_ e: EstadoNobreak) -> (String, Color, String) {
+        if nobreak.origem == .internet && !nobreak.workerOnline {
+            return ("Sem notícia do ESP " + Fmt.faz(nobreak.workerRecebido), Tema.vermelho, "wifi.exclamationmark")
+        }
+        if !e.temLeitura { return ("Esperando a primeira leitura", Tema.texto2, "hourglass") }
+        if !e.comunicacao { return ("O nobreak não responde", Tema.vermelho, "cable.connector.slash") }
+        if e.naBateria { return ("Na bateria há \(Fmt.duracao(e.naBateriaS))", Tema.laranja, "bolt.slash.fill") }
+        if e.falha { return ("Falha interna do nobreak", Tema.vermelho, "exclamationmark.octagon.fill") }
+        if e.sobrecarga { return ("Sobrecarga", Tema.vermelho, "flame.fill") }
+        if e.redeBaixa { return ("Na rede, tensão baixa", Tema.laranja, "arrow.down.circle.fill") }
+        if e.redeAlta { return ("Na rede, tensão alta", Tema.laranja, "arrow.up.circle.fill") }
+        return ("Na rede", Tema.verde, "bolt.fill")
+    }
+
+    private func detalheSituacao(_ e: EstadoNobreak) -> String? {
+        if e.naBateria {
+            return e.bateriaBaixa ? "Bateria crítica" : "Saída \(Fmt.n(e.saida, 0)) V"
+        }
+        if !e.comunicacao, e.temLeitura { return "Última leitura há \(Fmt.duracao(e.idadeLeitura))" }
+        return nil
+    }
+
+    private func entrada(_ e: EstadoNobreak) -> some View {
+        Cartao(titulo: "Entrada (rede)", icone: "powerplug") {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(e.naBateria ? "--" : Fmt.n(e.entrada, 0))
+                    .font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
+                    .contentTransition(.numericText())
+                Text("V").font(.title2.weight(.semibold)).foregroundStyle(Tema.texto2)
+                Spacer()
+                if !e.naBateria {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("\(Fmt.n(e.freq)) Hz").font(.subheadline.monospacedDigit())
+                        Text("Q1 \(Fmt.n(e.entradaBruta, 0))").font(.caption).foregroundStyle(Tema.texto2)
+                    }
+                }
+            }
+            if let a = nobreak.ajustes, !e.naBateria {
+                faixaRede(e.entrada, a)
+            }
+        }
+    }
+
+    /// Onde a tensão está entre os limites (191 a 233 V por padrão).
+    private func faixaRede(_ v: Double, _ a: Ajustes) -> some View {
+        let lo = Double(a.redeMin) - 15, hi = Double(a.redeMax) + 15
+        let pos = min(max((v - lo) / (hi - lo), 0), 1)
+        let ini = (Double(a.redeMin) - lo) / (hi - lo), fim = (Double(a.redeMax) - lo) / (hi - lo)
+        return GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Tema.vermelho.opacity(0.35))
+                Capsule().fill(Tema.verde.opacity(0.45))
+                    .frame(width: g.size.width * (fim - ini))
+                    .offset(x: g.size.width * ini)
+                Circle().fill(.white).frame(width: 12, height: 12)
+                    .offset(x: g.size.width * pos - 6)
+            }
+        }
+        .frame(height: 12)
+        .overlay(alignment: .bottom) {
+            HStack {
+                Text("\(a.redeMin) V")
+                Spacer()
+                Text("\(a.redeMax) V")
+            }
+            .font(.caption2)
+            .foregroundStyle(Tema.texto2)
+            .offset(y: 16)
+        }
+        .padding(.bottom, 14)
+    }
+
+    private func carga(_ e: EstadoNobreak) -> some View {
+        let limite = nobreak.ajustes?.sobrecarga ?? 80
+        let cor = e.carga >= limite ? Tema.vermelho : (e.carga >= limite - 20 ? Tema.laranja : Tema.verde)
+        return Cartao(titulo: "Carga", icone: "gauge.with.dots.needle.33percent") {
+            Text("\(Fmt.inteiro(e.cargaW)) W")
+                .font(.title.weight(.bold).monospacedDigit())
+            Text("\(e.carga)% de ~\(Fmt.inteiro(nobreak.ajustes?.w100 ?? 1765)) W")
+                .font(.caption)
+                .foregroundStyle(Tema.texto2)
+            ProgressView(value: min(Double(e.carga), 100), total: 100)
+                .tint(cor)
+        }
+    }
+
+    private func bateria(_ e: EstadoNobreak) -> some View {
+        Cartao(titulo: "Bateria", icone: e.naBateria ? "battery.50percent" : "battery.100percent.bolt") {
+            Text("\(Fmt.n(e.batBanco)) V")
+                .font(.title.weight(.bold).monospacedDigit())
+                .foregroundStyle(e.bateriaBaixa ? Tema.vermelho : .primary)
+            Text("\(Fmt.n(e.batUnidade, 2)) V por bateria")
+                .font(.caption)
+                .foregroundStyle(Tema.texto2)
+            if e.batMin > 0 {
+                Text("\(e.naBateria ? "menor agora" : "menor na última queda"): \(Fmt.n(e.batMin)) V")
+                    .font(.caption)
+                    .foregroundStyle(Tema.texto2)
+            }
+        }
+    }
+
+    private func saida(_ e: EstadoNobreak) -> some View {
+        Cartao(titulo: "Saída (inversor)", icone: "powerplug.fill") {
+            LinhaInfo(rotulo: "Tensão", valor: "\(Fmt.n(e.saida, 0)) V")
+            LinhaInfo(rotulo: "Na bateria há", valor: Fmt.duracao(e.naBateriaS))
+        }
+    }
+
+    private var ultimosEventos: some View {
+        Cartao(titulo: "Últimos eventos", icone: "list.bullet.rectangle") {
+            let ultimos = Array(nobreak.eventos.suffix(4).reversed())
+            if ultimos.isEmpty {
+                Text("Nenhum ainda.").font(.subheadline).foregroundStyle(Tema.texto2)
+            }
+            ForEach(ultimos) { ev in
+                LinhaEvento(e: ev, compacta: true)
+                if ev.id != ultimos.last?.id { Divider().opacity(0.4) }
+            }
+            if nobreak.eventos.count > 4 {
+                Button("Ver todos") { aba = 2 }
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+    }
+
+    private func rodape(_ e: EstadoNobreak) -> some View {
+        VStack(spacing: 4) {
+            Text("Firmware \(e.versaoFirmware) · ESP ligado há \(Fmt.duracao(e.uptime)) · leitura a cada \(e.intervalo) s")
+            Text("App build \(BuildInfo.run) · \(BuildInfo.commit)")
+        }
+        .font(.caption2)
+        .foregroundStyle(Tema.texto2)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var semDados: some View {
+        Cartao(titulo: "Procurando o nobreak", icone: "magnifyingglass") {
+            Text(nobreak.temChave
+                 ? "Perto do nobreak, o app conecta pelo Bluetooth. Longe, lê pelo Worker (precisa de internet)."
+                 : "Perto do nobreak, o app conecta pelo Bluetooth. Para ler de longe, configure a chave em Ajustes.")
+                .font(.subheadline)
+                .foregroundStyle(Tema.texto2)
+            if let erro = nobreak.internetErro {
+                Text(erro).font(.caption).foregroundStyle(Tema.laranja)
+            }
+        }
+    }
+}
+
+/// Uma linha de evento (lista e painel).
+struct LinhaEvento: View {
+    let e: Evento
+    var compacta = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: e.icone)
+                .foregroundStyle(e.cor)
+                .frame(width: 24)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(e.titulo).font(.body.weight(.semibold))
+                    Spacer()
+                    Text(Fmt.hora(e.data)).font(.caption.monospacedDigit()).foregroundStyle(Tema.texto2)
+                }
+                Text(e.detalhe)
+                    .font(.caption)
+                    .foregroundStyle(Tema.texto2)
+                    .lineLimit(compacta ? 2 : nil)
+            }
+        }
+    }
+}

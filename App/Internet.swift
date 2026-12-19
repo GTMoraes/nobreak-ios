@@ -1,0 +1,97 @@
+import Foundation
+
+/// O nobreak pela internet: o Worker da Cloudflare (nobreak.frx9.com), por https.
+/// Leitura com o token (HMAC da chave com "leitura"); comandos assinados com a chave, que o Worker
+/// confere e deixa na fila até o ESP buscar (em até 10 s). Wi-Fi, chave, endereço e janela só valem
+/// pelo Bluetooth (o Worker e o ESP recusam pela internet).
+enum Internet {
+    struct Estado {
+        var online = false
+        var recebido: Date?
+        var instancia: UInt32 = 0
+        var estado: EstadoNobreak?
+        var eventos: [Evento] = []
+    }
+
+    static let sessao: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 8
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.urlCache = nil
+        return URLSession(configuration: c)
+    }()
+
+    private static func pedido(_ caminho: String, chave: Data, consulta: [URLQueryItem] = []) throws -> URLRequest {
+        guard let base = Pref.enderecoURL,
+              var c = URLComponents(url: base.appendingPathComponent(caminho), resolvingAgainstBaseURL: false)
+        else { throw ErroApp("O endereço do Worker não é válido (Ajustes › Internet).") }
+        if !consulta.isEmpty { c.queryItems = consulta }
+        guard let url = c.url else { throw ErroApp("O endereço do Worker não é válido.") }
+        var r = URLRequest(url: url)
+        r.setValue("Bearer " + tokenLeitura(chave), forHTTPHeaderField: "Authorization")
+        return r
+    }
+
+    private static func json(_ r: URLRequest) async throws -> [String: Any] {
+        let (d, resp) = try await sessao.data(for: r)
+        let cod = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if cod == 401 { throw ErroApp("O Worker não aceitou a chave: a CHAVE dele é outra.") }
+        guard cod == 200, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+            throw ErroApp("O Worker respondeu \(cod).")
+        }
+        return j
+    }
+
+    static func estado(chave: Data) async throws -> Estado {
+        let j = try await json(pedido("estado", chave: chave))
+        var r = Estado()
+        r.online = (j["online"] as? Bool) ?? false
+        if let t = (j["recebido"] as? NSNumber)?.doubleValue { r.recebido = Date(timeIntervalSince1970: t) }
+        if let i = j["instancia"] as? NSNumber { r.instancia = i.uint32Value }
+        if let b = j["pacote"] as? String, let d = Data(base64Encoded: b) { r.estado = EstadoNobreak(d) }
+        if let lista = j["eventos"] as? [[String: Any]] {
+            r.eventos = lista.compactMap { item -> Evento? in
+                guard let b = item["pacote"] as? String, let d = Data(base64Encoded: b), var e = Evento(d) else { return nil }
+                if let h = item["hora"] as? NSNumber, h.uint32Value > 0 { e.hora = h.uint32Value }
+                return e
+            }
+        }
+        return r
+    }
+
+    static func hist(chave: Data, desde: UInt32) async throws -> [RegHist] {
+        let j = try await json(pedido("hist", chave: chave, consulta: [URLQueryItem(name: "desde", value: String(desde))]))
+        guard let b = j["dados"] as? String, let d = Data(base64Encoded: b) else { return [] }
+        return RegHist.lista(d)
+    }
+
+    /// Comando assinado (os mesmos bytes do Bluetooth) para a fila do Worker.
+    static func comando(_ bytes: Data) async throws {
+        guard let base = Pref.enderecoURL else { throw ErroApp("O endereço do Worker não é válido.") }
+        var r = URLRequest(url: base.appendingPathComponent("cmd"))
+        r.httpMethod = "POST"
+        r.httpBody = bytes
+        r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        let (d, resp) = try await sessao.data(for: r)
+        let cod = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard cod == 200 else {
+            let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
+            let m = j?["erro"] as? String ?? "HTTP \(cod)"
+            throw ErroApp("O Worker recusou o comando: \(m).")
+        }
+    }
+
+    static func traduz(_ e: Error) -> String {
+        if let a = e as? ErroApp { return a.mensagem }
+        let n = e as NSError
+        if n.domain == NSURLErrorDomain {
+            switch n.code {
+            case NSURLErrorNotConnectedToInternet: return "Sem internet no iPhone."
+            case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Não achei o Worker (o domínio existe?)."
+            case NSURLErrorTimedOut: return "O Worker não respondeu."
+            default: break
+            }
+        }
+        return n.localizedDescription
+    }
+}
