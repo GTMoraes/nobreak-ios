@@ -165,9 +165,9 @@ struct PainelView: View {
         let limite = nobreak.ajustes?.sobrecarga ?? 80
         let cor = e.carga >= limite ? Tema.vermelho : (e.carga >= limite - 20 ? Tema.laranja : Tema.verde)
         return Cartao(titulo: "Carga", icone: "gauge.with.dots.needle.33percent") {
-            Text("\(Fmt.inteiro(e.cargaW)) W")
+            Text("\(e.carga)%")
                 .font(.title.weight(.bold).monospacedDigit())
-            Text("\(e.carga)% de ~\(Fmt.inteiro(nobreak.ajustes?.w100 ?? 1765)) W")
+            Text(e.cargaTexto)
                 .font(.caption)
                 .foregroundStyle(Tema.texto2)
             ProgressView(value: min(Double(e.carga), 100), total: 100)

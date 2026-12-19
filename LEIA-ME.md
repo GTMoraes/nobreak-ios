@@ -6,7 +6,8 @@ dependências. iOS 26 ou mais novo, só iPhone. Instalação pelo AltStore (IPA 
 GitHub Actions).
 
 - **Painel:** situação (na rede, na bateria há quanto tempo, sem resposta, sobrecarga, rede baixa ou
-  alta), tensão de entrada grande com a faixa de 191 a 233 V, frequência, carga em W e %, bateria
+  alta), tensão de entrada grande com a faixa de 191 a 233 V, frequência, carga em % e em W ("até
+  ~200 W" quando o nobreak não consegue medir, com firmware 1.0.1), bateria
   (banco e por bateria, a menor da última queda), saída do inversor na bateria, últimos eventos.
 - **Gráfico:** 1 h, 6 h, 24 h, 48 h ou 7 d, um registro por minuto: entrada (mínima, média e máxima do
   minuto, com o limite de baixo tracejado), carga e bateria, e os minutos na bateria em laranja.

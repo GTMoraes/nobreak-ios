@@ -72,9 +72,12 @@ struct EstadoNobreak: Equatable {
     var rssi = 0, ultimaFalha = 0, firmware = 0
     var ultimoMinuto: UInt32 = 0
     var idadeLeitura = 0
+    /// 1.0.1 em diante (estado de 64 bytes): W = cargaBase + carga% x w100 / 100.
+    var cargaBase: Int?
+    var w100: Int?
 
     init?(_ d: Data) {
-        guard d.count >= 60, d.u8(0) == 1 else { return nil }
+        guard d.count >= 60, d.u8(0) == 1 else { return nil }  // 60 bytes até o 1.0.0; 64 a partir do 1.0.1
         let f = d.u8(1), f2 = d.u8(2)
         naBateria = f & 1 != 0
         comunicacao = f & 2 != 0
@@ -115,9 +118,25 @@ struct EstadoNobreak: Equatable {
         firmware = Int(d.u16(52))
         ultimoMinuto = d.u32(54)
         idadeLeitura = Int(d.u16(58))
+        if d.count >= 64 {
+            cargaBase = Int(d.u16(60))
+            w100 = Int(d.u16(62))
+        }
     }
 
     var versaoFirmware: String { String(format: "%d.%02d", firmware / 100, firmware % 100) }
+
+    /// Até 3% o KP-594 não separa as cargas pequenas (testes de 19/12): aí o W é só um teto.
+    static let cargaCegaPct = 3
+    var cargaCega: Bool { cargaBase != nil && carga <= Self.cargaCegaPct }
+
+    /// "~785 W", ou "até ~203 W" quando o nobreak não consegue medir.
+    var cargaTexto: String {
+        if cargaCega, let b = cargaBase, let w = w100 {
+            return "até ~" + Fmt.inteiro(Int((Double(b) + Double(Self.cargaCegaPct * w) / 100).rounded())) + " W"
+        }
+        return "~" + Fmt.inteiro(cargaW) + " W"
+    }
 }
 
 // MARK: - evento (28 bytes)
@@ -204,11 +223,13 @@ struct RegHist: Equatable, Identifiable {
     }
 }
 
-// MARK: - ajustes (15 bytes)
+// MARK: - ajustes (17 bytes; 15 até o firmware 1.0.0)
 
 struct Ajustes: Equatable {
     var fator = 0.821
     var w100 = 1765
+    /// W que o nobreak não enxerga: W = cargaBase + carga% x w100 / 100 (1.0.1 em diante).
+    var cargaBase = 150
     var batBaixa = 11.0
     var sobrecarga = 80
     var redeMin = 191
@@ -230,6 +251,7 @@ struct Ajustes: Equatable {
         intervalo = Int(d.u8(11))
         escala = Double(d.u16(12)) / 100
         baterias = Int(d.u8(14))
+        if d.count >= 17 { cargaBase = Int(d.u16(15)) }
     }
 
     var dados: Data {
@@ -243,6 +265,7 @@ struct Ajustes: Equatable {
         d.append(UInt8(clamping: intervalo))
         d.p16(UInt16(clamping: Int((escala * 100).rounded())))
         d.append(UInt8(clamping: baterias))
+        d.p16(UInt16(clamping: cargaBase))
         return d
     }
 
@@ -250,6 +273,7 @@ struct Ajustes: Equatable {
     var problema: String? {
         if !(0.5...1.5).contains(fator) { return "O fator da entrada vai de 0,5 a 1,5." }
         if !(300...6000).contains(w100) { return "W com 100% de carga vai de 300 a 6000." }
+        if !(0...1000).contains(cargaBase) { return "A carga que o nobreak não vê vai de 0 a 1000 W." }
         if !(9.5...12.8).contains(batBaixa) { return "Bateria baixa vai de 9,5 a 12,8 V por bateria." }
         if !(30...110).contains(sobrecarga) { return "Sobrecarga vai de 30% a 110%." }
         if !(120...215).contains(redeMin) { return "Rede mínima vai de 120 a 215 V." }

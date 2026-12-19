@@ -245,6 +245,7 @@ struct AjustesView: View {
         Section {
             Stepper("Fator da entrada: \(Fmt.n(limites.fator, 3))", value: $limites.fator, in: 0.5...1.5, step: 0.001)
             Stepper("Carga 100% = \(Fmt.inteiro(limites.w100)) W", value: $limites.w100, in: 300...6000, step: 5)
+            Stepper("Carga que ele não vê: \(Fmt.inteiro(limites.cargaBase)) W", value: $limites.cargaBase, in: 0...500, step: 10)
             Stepper("Bateria baixa: \(Fmt.n(limites.batBaixa)) V por bateria", value: $limites.batBaixa, in: 9.5...12.8, step: 0.1)
             Stepper("Sobrecarga a partir de \(limites.sobrecarga)%", value: $limites.sobrecarga, in: 30...110, step: 5)
             Stepper("Rede baixa: abaixo de \(limites.redeMin) V", value: $limites.redeMin, in: 120...215)
@@ -263,7 +264,7 @@ struct AjustesView: View {
         } footer: {
             Text(nobreak.ajustes == nil
                  ? "Os valores aparecem quando o app conecta no nobreak pelo Bluetooth."
-                 : "Padrões: fator 0,821 (calibrado no display em 19/12), 100% = 1765 W, bateria baixa 11,0 V, sobrecarga 80%, rede de 191 a 233 V (faixa crítica da ANEEL), 2 s.")
+                 : "Carga em W = carga que ele não vê + % × (100% ÷ 100). O KP-594 marca 1 a 3% até uns 200 W; acima disso, ~17,65 W por 1% (ferro e aspirador, 19/12). Padrões: fator 0,821 (display, 19/12), 100% = 1765 W, 150 W que ele não vê, bateria baixa 11,0 V, sobrecarga 80%, rede de 191 a 233 V (faixa crítica da ANEEL), 2 s.")
         }
     }
 
