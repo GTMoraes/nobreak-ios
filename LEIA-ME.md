@@ -12,7 +12,14 @@ GitHub Actions).
 - **Gráfico:** 1 h, 6 h, 24 h, 48 h ou 7 d, um registro por minuto: entrada (mínima, média e máxima do
   minuto, com o limite de baixo tracejado), carga e bateria, e os minutos na bateria em laranja.
 - **Eventos:** todos, por dia, com filtro (energia, bateria, carga, rede, falha, comunicação, ESP32,
-  teste). Os textos são os mesmos do Bark.
+  teste). Os textos são os mesmos do Bark. O toque num evento abre o Log naquela hora.
+- **Log (1.1):** o log permanente do ESP (firmware 1.0.2 em diante), guardado no iPhone: por dia (setas
+  e calendário), por categoria (eventos, estado, nobreak, Wi-Fi, Worker, Bluetooth, comandos, ESP32) e
+  busca por texto em todas as datas, sem maiúsculas e sem acentos. As linhas perto do evento aberto
+  pelo Eventos ficam marcadas. Toque numa linha: o texto inteiro, copiar e "Ver o que aconteceu
+  perto". O botão de compartilhar manda as linhas da tela em texto (para mim, por exemplo). Chega do
+  Worker (a vida inteira) e, perto do nobreak, pelo Bluetooth (firmware 1.0.3: o que ainda não subiu,
+  mesmo sem internet). Sincroniza com a aba aberta, a cada 30 s, e ao puxar para baixo.
 - **Ajustes:** conexão, chave, Wi-Fi do nobreak (procura as redes pelo ESP), endereço do Worker,
   limites e calibração (fator da entrada, W em 100%, bateria baixa, sobrecarga, rede baixa e alta,
   intervalo), quais avisos o app dá, aviso de teste, janela de manutenção, reiniciar o ESP32.
@@ -49,6 +56,9 @@ app-ios/                          ← esta pasta é o repositório
 │   ├── Textos.swift              títulos e detalhes dos eventos (os mesmos do Bark)
 │   ├── Tema.swift                o visual do Rede e a formatação (vírgula decimal)
 │   ├── PainelView.swift, GraficoView.swift, EventosView.swift, AjustesView.swift
+│   ├── LogBanco.swift            o log no iPhone (SQLite do iOS): guardar, por dia, busca
+│   ├── LogNobreak.swift          sincroniza o log (Bluetooth e Worker)
+│   ├── LogView.swift             a aba Log
 │   ├── BuildInfo.swift           reescrito pelo workflow (build e commit no rodapé)
 │   └── Assets.xcassets           ícone (desenho original, gerado por ferramentas/icone.py)
 ├── PARA-A-PASTA-.github-workflows/build-ipa.yml   → vai para .github/workflows/
@@ -136,4 +146,6 @@ git push
 | "comando repetido" | relógio do iPhone atrasado: o ESP só aceita comandos com número crescente |
 | Avisos do app não chegam | app fechado à força, Foco ou Não Perturbe, ou notificações desligadas em Ajustes do iPhone › Nobreak |
 | AltStore recusa instalar | com Apple ID gratuito, o AltStore só mantém 3 apps ativos e renova a cada 7 dias |
+| Log vazio, "O Worker ainda não tem o log" | cole o `worker.js` do 1.0.2 (ou mais novo) no painel da Cloudflare |
+| Log: "O firmware da placa é anterior ao 1.0.3" | grave o 1.0.3 na placa (pelo Bluetooth só a partir dele; o Worker continua mandando tudo) |
 | **Build vermelho** no Actions | abra a execução › passo **Resumo dos erros**, ou baixe o artefato `logs` e salve o `xcodebuild.log` em `app-ios\logs\` (essa pasta não sobe ao GitHub); me avise que eu leio de lá |

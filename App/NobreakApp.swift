@@ -33,6 +33,9 @@ struct RaizView: View {
             Tab("Eventos", systemImage: "list.bullet.rectangle", value: 2) {
                 EventosView()
             }
+            Tab("Log", systemImage: "doc.text.magnifyingglass", value: 4) {
+                LogView()
+            }
             Tab("Ajustes", systemImage: "gearshape", value: 3) {
                 AjustesView()
             }

@@ -9,7 +9,7 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
@@ -22,6 +22,9 @@ targets:
     platform: iOS
     sources:
       - App
+    # o log no iPhone (LogBanco.swift) usa o SQLite do próprio iOS
+    dependencies:
+      - sdk: libsqlite3.tbd
     info:
       path: App/Info.plist
       properties:

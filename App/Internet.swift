@@ -65,6 +65,41 @@ enum Internet {
         return RegHist.lista(d)
     }
 
+    struct PaginaLog {
+        var linhas: [LinhaLog] = []
+        var proximo: Int64 = 0
+        var fim = true
+    }
+
+    /// O log do ESP guardado no Worker (firmware 1.0.2 em diante), na ordem em que chegou:
+    /// as linhas depois de `depois` (o número da linha no Worker), até `limite`.
+    static func log(chave: Data, depois: Int64, limite: Int) async throws -> PaginaLog {
+        let r = try pedido("log", chave: chave, consulta: [
+            URLQueryItem(name: "depois", value: String(depois)),
+            URLQueryItem(name: "limite", value: String(limite)),
+        ])
+        let (d, resp) = try await sessao.data(for: r)
+        let cod = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if cod == 401 { throw ErroApp("O Worker não aceitou a chave: a CHAVE dele é outra.") }
+        if cod == 404 { throw ErroApp("O Worker ainda não tem o log: cole o worker.js novo no painel da Cloudflare.") }
+        guard cod == 200, let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else {
+            throw ErroApp("O Worker respondeu \(cod) ao pedido do log.")
+        }
+        var p = PaginaLog()
+        p.proximo = (j["proximo"] as? NSNumber)?.int64Value ?? depois
+        p.fim = (j["fim"] as? Bool) ?? true
+        for item in (j["linhas"] as? [[Any]]) ?? [] {
+            // [n, instancia, id, hora, uptime, boot, texto]
+            guard item.count >= 7,
+                  let inst = item[1] as? NSNumber, let num = item[2] as? NSNumber, let hora = item[3] as? NSNumber,
+                  let up = item[4] as? NSNumber, let boot = item[5] as? NSNumber, let t = item[6] as? String
+            else { continue }
+            p.linhas.append(LinhaLog(instancia: inst.uint32Value, numero: num.uint32Value, hora: hora.uint32Value,
+                                     uptime: up.uint32Value, boot: boot.uint16Value, texto: t))
+        }
+        return p
+    }
+
     /// Comando assinado (os mesmos bytes do Bluetooth) para a fila do Worker.
     static func comando(_ bytes: Data) async throws {
         guard let base = Pref.enderecoURL else { throw ErroApp("O endereço do Worker não é válido.") }

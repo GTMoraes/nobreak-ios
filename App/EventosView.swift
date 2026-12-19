@@ -21,7 +21,14 @@ struct EventosView: View {
                             ForEach(dias(lista)) { dia in
                                 Cartao(titulo: dia.id, icone: "calendar") {
                                     ForEach(dia.eventos) { e in
-                                        LinhaEvento(e: e)
+                                        // toque: abre o log na hora do evento
+                                        Button {
+                                            abreNoLog(e)
+                                        } label: {
+                                            LinhaEvento(e: e)
+                                                .contentShape(.rect)
+                                        }
+                                        .buttonStyle(.plain)
                                         if e.id != dia.eventos.last?.id { Divider().opacity(0.4) }
                                     }
                                 }
@@ -41,12 +48,23 @@ struct EventosView: View {
     }
 
     private var filtros: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                chip("Todos", nil)
-                ForEach(GrupoAviso.allCases) { g in chip(curto(g), g) }
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    chip("Todos", nil)
+                    ForEach(GrupoAviso.allCases) { g in chip(curto(g), g) }
+                }
             }
+            Text("Toque num evento para ver o log daquele momento.")
+                .font(.caption)
+                .foregroundStyle(Tema.texto2)
         }
+    }
+
+    /// Abre a aba Log no dia e na hora do evento (sem hora: busca a linha dele).
+    private func abreNoLog(_ e: Evento) {
+        LogNobreak.shared.foco = FocoLog(data: e.data, texto: "[evento] #\(e.id) ")
+        nobreak.pedeAba = 4
     }
 
     private func chip(_ texto: String, _ g: GrupoAviso?) -> some View {

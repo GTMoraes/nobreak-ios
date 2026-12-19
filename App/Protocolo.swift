@@ -286,14 +286,14 @@ struct Ajustes: Equatable {
 // MARK: - comandos
 
 enum Cmd: UInt8 {
-    case info = 0x01, ajustesLer = 0x02, eventos = 0x03, hist = 0x04, wifiLista = 0x05
+    case info = 0x01, ajustesLer = 0x02, eventos = 0x03, hist = 0x04, wifiLista = 0x05, log = 0x06
     case ajustes = 0x10, wifi = 0x11, wifiEsquecer = 0x12, url = 0x13, hora = 0x14
     case teste = 0x20, reiniciar = 0x21, janela = 0x22, chave = 0x30
 
     /// Comandos que o ESP só aceita pelo Bluetooth.
     var soBluetooth: Bool { [.wifi, .wifiEsquecer, .url, .chave, .janela].contains(self) }
-    /// Os de leitura vão sem assinatura.
-    var livre: Bool { rawValue <= 0x05 }
+    /// Os de leitura vão sem assinatura (o log, 06, desde o firmware 1.0.3).
+    var livre: Bool { rawValue <= 0x06 }
 }
 
 enum Comandos {
@@ -340,6 +340,8 @@ enum Comandos {
         case 0x17: return "o nobreak não conhece esse comando (firmware antigo?)"
         case 0x19: return "o nobreak não conseguiu"
         case 0x1A: return "esse comando só vale pelo Bluetooth"
+        case 0xFE: return "o nobreak não respondeu a tempo"
+        case 0xFF: return "o Bluetooth caiu antes de o comando chegar"
         default: return String(format: "erro 0x%02X", s)
         }
     }

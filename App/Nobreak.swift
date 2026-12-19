@@ -88,11 +88,14 @@ final class Nobreak {
         } else if antes == .conectado {
             bleDesde = Date()
             if origem == .bluetooth { origem = .nenhuma }
-            if let p = emCurso { p.fim?(false, 0xFF, Data()) }
+            // quem esperava resposta fica sabendo (o pedido do log, por exemplo, não fica parado)
+            let curso = emCurso, espera = fila
             emCurso = nil
             fila.removeAll()
             partes = Data()
             procurandoRedes = false
+            curso?.fim?(false, 0xFF, Data())
+            for p in espera { p.fim?(false, 0xFF, Data()) }
         }
     }
 
@@ -131,8 +134,11 @@ final class Nobreak {
     }
 
     private func aoConectar() {
+        let curso = emCurso, espera = fila
         fila.removeAll()
         emCurso = nil
+        curso?.fim?(false, 0xFF, Data())
+        for p in espera { p.fim?(false, 0xFF, Data()) }
         enviaLivre(.info) { [weak self] ok, _, d in
             guard let self else { return }
             if ok { self.recebeuInfo(d) }
