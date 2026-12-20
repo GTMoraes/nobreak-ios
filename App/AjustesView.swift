@@ -244,9 +244,13 @@ struct AjustesView: View {
     private var limitesSecao: some View {
         Section {
             Stepper("Fator da entrada: \(Fmt.n(limites.fator, 3))", value: $limites.fator, in: 0.5...1.5, step: 0.001)
-            Stepper("Carga 100% = \(Fmt.inteiro(limites.w100)) W", value: $limites.w100, in: 300...6000, step: 5)
-            Stepper("Carga que ele não vê: \(Fmt.inteiro(limites.cargaBase)) W", value: $limites.cargaBase, in: 0...500, step: 10)
-            Stepper("Bateria baixa: \(Fmt.n(limites.batBaixa)) V por bateria", value: $limites.batBaixa, in: 9.5...12.8, step: 0.1)
+            Stepper("100% do nobreak = \(Fmt.inteiro(limites.w100)) W", value: $limites.w100, in: 300...6000, step: 5)
+            Stepper("Consumo que ele não vê: \(Fmt.inteiro(limites.cargaBase)) W", value: $limites.cargaBase, in: 0...500, step: 10)
+            if limites.temBateria {
+                Stepper("Baterias de \(limites.ahBateria) Ah", value: $limites.ahBateria, in: 1...200)
+                Stepper("Avisar com a bateria em \(limites.avisoBat)%", value: $limites.avisoBat, in: 5...60, step: 5)
+            }
+            Stepper("Bateria crítica: \(Fmt.n(limites.batBaixa)) V por bateria", value: $limites.batBaixa, in: 9.5...12.8, step: 0.1)
             Stepper("Sobrecarga a partir de \(limites.sobrecarga)%", value: $limites.sobrecarga, in: 30...110, step: 5)
             Stepper("Rede baixa: abaixo de \(limites.redeMin) V", value: $limites.redeMin, in: 120...215)
             Stepper("Rede alta: acima de \(limites.redeMax) V", value: $limites.redeMax, in: 225...270)
@@ -258,13 +262,17 @@ struct AjustesView: View {
             }
             Button("Mandar ao nobreak") { nobreak.mandaAjustes(limites) }
                 .disabled(nobreak.ajustes == nil || limites == nobreak.ajustes || !nobreak.temChave)
-            Button("Voltar aos padrões") { limites = Ajustes() }
+            Button("Voltar aos padrões") {
+                var p = Ajustes()
+                p.temBateria = limites.temBateria
+                limites = p
+            }
         } header: {
             Text("Limites e calibração")
         } footer: {
             Text(nobreak.ajustes == nil
                  ? "Os valores aparecem quando o app conecta no nobreak pelo Bluetooth."
-                 : "Carga em W = carga que ele não vê + % × (100% ÷ 100). O KP-594 marca 1 a 3% até uns 200 W; acima disso, ~17,65 W por 1% (ferro e aspirador, 19/12). Padrões: fator 0,821 (display, 19/12), 100% = 1765 W, 150 W que ele não vê, bateria baixa 11,0 V, sobrecarga 80%, rede de 191 a 233 V (faixa crítica da ANEEL), 2 s.")
+                 : "Consumo em W = o que ele não vê + % × (100% ÷ 100). O KP-594 marca 1 a 3% até uns 200 W; acima disso, ~17,65 W por 1% (ferro e aspirador, 19/12). A porcentagem da bateria é estimada pelo ESP (energia gasta e queda da tensão); trocar os Ah zera a capacidade aprendida. Padrões: fator 0,821 (display, 19/12), 100% = 1765 W, 150 W que ele não vê, baterias de 7 Ah, aviso em 20%, bateria crítica 11,0 V, sobrecarga 80%, rede de 191 a 233 V (faixa crítica da ANEEL), 2 s.")
         }
     }
 

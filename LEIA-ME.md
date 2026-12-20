@@ -1,18 +1,19 @@
 # App "Nobreak" (iPhone)
 
-Mostra o nobreak KP-594 lido pelo ESP32-C6: entrada, carga, bateria, saída na bateria, gráfico e
+Mostra o nobreak KP-594 lido pelo ESP32-C6: entrada, consumo, bateria, saída na bateria, gráfico e
 eventos. SwiftUI com o visual do app Rede (vidro do iOS 26), CoreBluetooth e Swift Charts, sem
 dependências. iOS 26 ou mais novo, só iPhone. Instalação pelo AltStore (IPA sem assinatura, gerado no
 GitHub Actions).
 
 - **Painel:** situação (na rede, na bateria há quanto tempo, sem resposta, sobrecarga, rede baixa ou
-  alta), tensão de entrada grande com a faixa de 191 a 233 V, frequência, carga em % e em W ("até
-  ~200 W" quando o nobreak não consegue medir, com firmware 1.0.1), bateria
-  (banco e por bateria, a menor da última queda), saída do inversor na bateria, últimos eventos.
+  alta), tensão de entrada grande com a faixa de 191 a 233 V, frequência, bateria em % com a autonomia
+  e "recarregando" (1.2, com o firmware 1.0.4; antes, a tensão do banco), consumo em W ("até ~200 W"
+  quando o nobreak não consegue medir) com a % do nobreak, saída do inversor na bateria, últimos
+  eventos.
 - **Gráfico:** 1 h, 6 h, 24 h, 48 h ou 7 d, um registro por minuto: entrada (mínima, média e máxima do
-  minuto, com o limite de baixo tracejado), carga e bateria, e os minutos na bateria em laranja.
-- **Eventos:** todos, por dia, com filtro (energia, bateria, carga, rede, falha, comunicação, ESP32,
-  teste). Os textos são os mesmos do Bark. O toque num evento abre o Log naquela hora.
+  minuto, com o limite de baixo tracejado), consumo e bateria, e os minutos na bateria em laranja.
+- **Eventos:** todos, por dia, com filtro (energia, bateria, sobrecarga, rede, falha, comunicação,
+  ESP32, teste). Os textos são os mesmos do Bark. O toque num evento abre o Log naquela hora.
 - **Log (1.1):** o log permanente do ESP (firmware 1.0.2 em diante), guardado no iPhone: por dia (setas
   e calendário), por categoria (eventos, estado, nobreak, Wi-Fi, Worker, Bluetooth, comandos, ESP32) e
   busca por texto em todas as datas, sem maiúsculas e sem acentos. As linhas perto do evento aberto
@@ -21,8 +22,11 @@ GitHub Actions).
   Worker (a vida inteira) e, perto do nobreak, pelo Bluetooth (firmware 1.0.3: o que ainda não subiu,
   mesmo sem internet). Sincroniza com a aba aberta, a cada 30 s, e ao puxar para baixo.
 - **Ajustes:** conexão, chave, Wi-Fi do nobreak (procura as redes pelo ESP), endereço do Worker,
-  limites e calibração (fator da entrada, W em 100%, bateria baixa, sobrecarga, rede baixa e alta,
-  intervalo), quais avisos o app dá, aviso de teste, janela de manutenção, reiniciar o ESP32.
+  limites e calibração (fator da entrada, W em 100%, Ah das baterias e aviso de bateria (1.2),
+  bateria crítica, sobrecarga, rede baixa e alta, intervalo), quais avisos o app dá, aviso de teste,
+  janela de manutenção, reiniciar o ESP32.
+- **1.2:** textos sem a palavra "carga" (o resumo de notificações do iPhone confundia com a bateria) e
+  o evento novo "Bateria em 20%".
 
 ## Como ele conecta
 

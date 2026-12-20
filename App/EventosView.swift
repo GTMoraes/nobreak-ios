@@ -78,7 +78,7 @@ struct EventosView: View {
         switch g {
         case .energia: return "Energia"
         case .bateria: return "Bateria"
-        case .carga: return "Carga"
+        case .carga: return "Sobrecarga"
         case .rede: return "Rede"
         case .falha: return "Falha"
         case .comunicacao: return "Comunicação"

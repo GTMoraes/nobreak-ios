@@ -53,7 +53,7 @@ extension Data {
     }
 }
 
-// MARK: - estado (60 bytes)
+// MARK: - estado (60 bytes no 1.0.0, 64 do 1.0.1 ao 1.0.3, 68 desde o 1.0.4)
 
 struct EstadoNobreak: Equatable {
     var naBateria = false, comunicacao = false, bateriaBaixa = false, sobrecarga = false
@@ -75,6 +75,12 @@ struct EstadoNobreak: Equatable {
     /// 1.0.1 em diante (estado de 64 bytes): W = cargaBase + carga% x w100 / 100.
     var cargaBase: Int?
     var w100: Int?
+    /// 1.0.4 em diante (68 bytes): carga estimada da bateria e autonomia em minutos
+    /// (na rede: quanto duraria se faltasse energia agora, no consumo de agora).
+    var bateriaPct: Int?
+    var autonomiaMin: Int?
+    var recarregando = false
+    var bateriaPelaTensao = false
 
     init?(_ d: Data) {
         guard d.count >= 60, d.u8(0) == 1 else { return nil }  // 60 bytes até o 1.0.0; 64 a partir do 1.0.1
@@ -122,7 +128,17 @@ struct EstadoNobreak: Equatable {
             cargaBase = Int(d.u16(60))
             w100 = Int(d.u16(62))
         }
+        if d.count >= 68 {
+            let p = Int(d.u8(64)), f3 = d.u8(65), a = Int(d.u16(66))
+            bateriaPct = p <= 100 ? p : nil
+            recarregando = f3 & 1 != 0
+            bateriaPelaTensao = f3 & 2 != 0
+            autonomiaMin = a == 0xFFFF ? nil : a
+        }
     }
+
+    /// "~1 h 10 min" (nil se o firmware não estima).
+    var autonomiaTexto: String? { autonomiaMin.map { "~" + Fmt.duracao($0 * 60) } }
 
     var versaoFirmware: String { String(format: "%d.%02d", firmware / 100, firmware % 100) }
 
@@ -130,7 +146,7 @@ struct EstadoNobreak: Equatable {
     static let cargaCegaPct = 3
     var cargaCega: Bool { cargaBase != nil && carga <= Self.cargaCegaPct }
 
-    /// "~785 W", ou "até ~203 W" quando o nobreak não consegue medir.
+    /// Consumo: "~785 W", ou "até ~203 W" quando o nobreak não consegue medir.
     var cargaTexto: String {
         if cargaCega, let b = cargaBase, let w = w100 {
             return "até ~" + Fmt.inteiro(Int((Double(b) + Double(Self.cargaCegaPct * w) / 100).rounded())) + " W"
@@ -223,7 +239,7 @@ struct RegHist: Equatable, Identifiable {
     }
 }
 
-// MARK: - ajustes (17 bytes; 15 até o firmware 1.0.0)
+// MARK: - ajustes (19 bytes; 15 no firmware 1.0.0, 17 do 1.0.1 ao 1.0.3)
 
 struct Ajustes: Equatable {
     var fator = 0.821
@@ -237,6 +253,11 @@ struct Ajustes: Equatable {
     var intervalo = 2
     var escala = 18.0
     var baterias = 6
+    /// 1.0.4: Ah de cada bateria (para a porcentagem) e o aviso de bateria no limite.
+    var ahBateria = 7
+    var avisoBat = 20
+    /// O firmware conhece os dois campos acima (respondeu com 19 bytes).
+    var temBateria = false
 
     init() {}
 
@@ -252,6 +273,11 @@ struct Ajustes: Equatable {
         escala = Double(d.u16(12)) / 100
         baterias = Int(d.u8(14))
         if d.count >= 17 { cargaBase = Int(d.u16(15)) }
+        if d.count >= 19 {
+            ahBateria = Int(d.u8(17))
+            avisoBat = Int(d.u8(18))
+            temBateria = true
+        }
     }
 
     var dados: Data {
@@ -266,6 +292,11 @@ struct Ajustes: Equatable {
         d.p16(UInt16(clamping: Int((escala * 100).rounded())))
         d.append(UInt8(clamping: baterias))
         d.p16(UInt16(clamping: cargaBase))
+        // firmware antigo (17 bytes): manda só o que ele conhece
+        if temBateria {
+            d.append(UInt8(clamping: ahBateria))
+            d.append(UInt8(clamping: avisoBat))
+        }
         return d
     }
 
@@ -279,6 +310,8 @@ struct Ajustes: Equatable {
         if !(120...215).contains(redeMin) { return "Rede mínima vai de 120 a 215 V." }
         if !(225...270).contains(redeMax) { return "Rede máxima vai de 225 a 270 V." }
         if !(1...10).contains(intervalo) { return "O intervalo vai de 1 a 10 s." }
+        if !(1...200).contains(ahBateria) { return "A bateria vai de 1 a 200 Ah." }
+        if !(5...60).contains(avisoBat) { return "O aviso de bateria vai de 5% a 60%." }
         return nil
     }
 }

@@ -104,7 +104,7 @@ struct GraficoView: View {
     }
 
     private func graficoCarga(_ p: [RegHist]) -> some View {
-        Cartao(titulo: "Carga (%)", icone: "gauge.with.dots.needle.33percent") {
+        Cartao(titulo: "Consumo (% do nobreak)", icone: "gauge.with.dots.needle.33percent") {
             Chart {
                 ForEach(p) { r in
                     LineMark(x: .value("Hora", r.data), y: .value("Média", r.cargaMed))
@@ -147,7 +147,7 @@ struct GraficoView: View {
             if let lo = naRede.map(\.entMin).min(), let hi = naRede.map(\.entMax).max() {
                 LinhaInfo(rotulo: "Entrada", valor: "\(Fmt.n(lo, 0)) a \(Fmt.n(hi, 0)) V")
             }
-            LinhaInfo(rotulo: "Carga máxima", valor: "\(p.map(\.cargaMax).max() ?? 0)%")
+            LinhaInfo(rotulo: "Consumo máximo", valor: "\(p.map(\.cargaMax).max() ?? 0)%")
             LinhaInfo(rotulo: "Minutos na bateria", valor: "\(minBat)",
                       cor: minBat > 0 ? Tema.laranja : .primary)
             if let b = p.filter({ $0.batMin > 0 }).map(\.batMin).min() {

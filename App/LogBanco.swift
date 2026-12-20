@@ -27,16 +27,16 @@ struct LinhaLog: Identifiable, Hashable, Sendable {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pt_BR"))
     }
 
-    private static let prefixos = ["[evento] ", "[estado] ", "[nobreak] ", "[wifi] ", "[worker] ", "[ble] ", "[cmd] ",
+    private static let prefixos = ["[evento] ", "[estado] ", "[nobreak] ", "[bateria] ", "[wifi] ", "[worker] ", "[ble] ", "[cmd] ",
                                    "[console] ", "[registro] ", "[hora] ", "[janela] ", "[atualizacao] "]
 
     private static let nomesEvento: [String: String] = [
         "MONITOR_INICIADO": "Monitor iniciado", "QUEDA_ENERGIA": "Queda de energia", "RETORNO_ENERGIA": "Energia voltou",
         "BATERIA_BAIXA": "Bateria crítica", "BATERIA_NORMAL": "Bateria fora da faixa crítica",
-        "SOBRECARGA": "Nobreak sobrecarregado", "SOBRECARGA_FIM": "Carga normal", "REDE_BAIXA": "Tensão da rede baixa",
+        "SOBRECARGA": "Nobreak sobrecarregado", "SOBRECARGA_FIM": "Consumo normal", "REDE_BAIXA": "Tensão da rede baixa",
         "REDE_ALTA": "Tensão da rede alta", "REDE_NORMAL": "Tensão da rede normal", "FALHA_UPS": "Falha interna do nobreak",
         "FALHA_UPS_FIM": "Falha interna saiu", "CABO_DESCONECTADO": "Nobreak sem resposta",
-        "CABO_RECONECTADO": "Nobreak respondeu de novo", "TESTE": "Aviso de teste",
+        "CABO_RECONECTADO": "Nobreak respondeu de novo", "TESTE": "Aviso de teste", "BATERIA_AVISO": "Bateria no limite",
     ]
 
     /// Para a lista: sem o prefixo da categoria (o ícone já diz) e com o nome do evento por extenso.
@@ -70,7 +70,7 @@ enum CatLog: Int, CaseIterable, Identifiable, Sendable {
     static func de(_ t: String) -> CatLog {
         if t.hasPrefix("[evento]") { return .evento }
         if t.hasPrefix("[estado]") { return .estado }
-        if t.hasPrefix("[nobreak]") { return .nobreak }
+        if t.hasPrefix("[nobreak]") || t.hasPrefix("[bateria]") { return .nobreak }
         if t.hasPrefix("[wifi]") || t.hasPrefix("Wi-Fi:") { return .wifi }
         if t.hasPrefix("[worker]") { return .worker }
         if t.hasPrefix("[ble]") { return .bluetooth }

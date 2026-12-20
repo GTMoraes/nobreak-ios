@@ -13,7 +13,7 @@ extension Evento {
         case 4: return "Bateria crítica"
         case 5: return "Bateria fora da faixa crítica"
         case 6: return "Nobreak sobrecarregado"
-        case 7: return "Carga normal"
+        case 7: return "Consumo normal"
         case 8: return "Tensão da rede baixa"
         case 9: return "Tensão da rede alta"
         case 10: return "Tensão da rede normal"
@@ -22,6 +22,7 @@ extension Evento {
         case 13: return "Nobreak sem resposta"
         case 14: return "Nobreak respondeu de novo"
         case 15: return "Aviso de teste"
+        case 16: return "Bateria em \(motivo)%"
         default: return "Evento \(tipo)"
         }
     }
@@ -42,27 +43,32 @@ extension Evento {
             }
             return "ESP32 ligou (\(m)), boot \(extra)"
         case 2:
-            var t = "Bateria \(Fmt.n(batBanco)) V (\(porBateria) por bateria) · carga \(carga)%"
+            var t = "Consumo em \(carga)% do nobreak"
             if entrada > 0 { t += " · rede antes \(Fmt.n(entrada, 0)) V" }
             if motivo == 1 { t += " · já estava na bateria quando o monitor ligou" }
             return t
         case 3:
-            return "\(Fmt.duracao(duracao)) na bateria · menor tensão \(Fmt.n(Double(extra) / 10)) V · entrada \(Fmt.n(entrada, 0)) V"
+            // 1.0.4: motivo = carga da bateria + 1 (0 = firmware antigo, que só mandava a menor tensão)
+            if motivo > 0 { return "\(Fmt.duracao(duracao)) na bateria · bateria em \(Int(motivo) - 1)% · rede \(Fmt.n(entrada, 0)) V" }
+            return "\(Fmt.duracao(duracao)) na bateria · menor tensão \(Fmt.n(Double(extra) / 10)) V · rede \(Fmt.n(entrada, 0)) V"
         case 4:
-            return "\(Fmt.n(batBanco)) V (\(porBateria) por bateria) · carga \(carga)% · \(motivo == 2 ? "o nobreak acusou" : "na bateria há \(Fmt.duracao(duracao))")"
-        case 5: return "\(Fmt.n(batBanco)) V (\(porBateria) por bateria)"
-        case 6: return "Carga em \(carga)% (~\(Fmt.inteiro(extra)) W). Acima de 100% o nobreak corta."
-        case 7: return "Carga em \(carga)% · ficou \(Fmt.duracao(duracao)) acima do limite"
+            return motivo == 2 ? "O nobreak acusou bateria baixa" : "O nobreak deve desligar em minutos · na bateria há \(Fmt.duracao(duracao))"
+        case 5: return "A tensão voltou para cima do limite (\(porBateria) V por bateria)"
+        case 6: return "Consumo ~\(Fmt.inteiro(extra)) W (\(carga)% do nobreak). Acima de 100% o nobreak corta."
+        case 7: return "\(carga)% do nobreak · ficou \(Fmt.duracao(duracao)) acima do limite"
         case 8: return "Entrada \(Fmt.n(entrada, 0)) V, abaixo de \(extra) V (faixa crítica da ANEEL)"
         case 9: return "Entrada \(Fmt.n(entrada, 0)) V, acima de \(extra) V (faixa crítica da ANEEL)"
         case 10: return "Entrada \(Fmt.n(entrada, 0)) V · ficou \(Fmt.duracao(duracao)) fora da faixa"
-        case 11: return "Bit de falha ligado no Q1 · bateria \(Fmt.n(batBanco)) V · carga \(carga)%"
+        case 11: return "Bit de falha ligado no Q1 · consumo em \(carga)% do nobreak"
         case 12: return "Bit de falha desligou"
         case 13: return motivo == 2 ? "Chegam respostas, mas nenhuma é um Q1 válido" : "O nobreak parou de responder (DB9 solto ou nobreak desligado?)"
         case 14: return "Ficou \(Fmt.duracao(duracao)) sem resposta"
         case 15:
             let por = motivo == 1 ? "pelo app (Bluetooth)" : motivo == 2 ? "pelo app (internet)" : "no ESP32"
-            return "Pedido \(por) · entrada \(Fmt.n(entrada, 0)) V · bateria \(Fmt.n(batBanco)) V"
+            return "Pedido \(por) · entrada \(Fmt.n(entrada, 0)) V"
+        case 16:
+            let aut = extra == 0xFFFF ? "" : "autonomia ~\(Fmt.duracao(extra * 60)) · "
+            return aut + "na bateria há \(Fmt.duracao(duracao))"
         default: return ""
         }
     }
@@ -84,13 +90,14 @@ extension Evento {
         case 13: return "cable.connector.slash"
         case 14: return "cable.connector"
         case 15: return "testtube.2"
+        case 16: return "battery.25percent"
         default: return "circle"
         }
     }
 
     var cor: Color {
         switch tipo {
-        case 2, 8, 9: return Tema.laranja
+        case 2, 8, 9, 16: return Tema.laranja
         case 4, 6, 11, 13: return Tema.vermelho
         case 3, 10, 14: return Tema.verde
         case 15: return Tema.acento
@@ -102,7 +109,7 @@ extension Evento {
     var grupo: GrupoAviso {
         switch tipo {
         case 2, 3: return .energia
-        case 4, 5: return .bateria
+        case 4, 5, 16: return .bateria
         case 6, 7: return .carga
         case 8, 9, 10: return .rede
         case 11, 12: return .falha
@@ -121,7 +128,7 @@ enum GrupoAviso: String, CaseIterable, Identifiable {
     var nome: String {
         switch self {
         case .energia: return "Queda e volta da energia"
-        case .bateria: return "Bateria crítica"
+        case .bateria: return "Bateria no limite e crítica"
         case .carga: return "Sobrecarga"
         case .rede: return "Tensão da rede baixa ou alta"
         case .falha: return "Falha interna do nobreak"

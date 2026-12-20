@@ -14,8 +14,8 @@ struct PainelView: View {
                             situacao(e)
                             entrada(e)
                             HStack(alignment: .top, spacing: 16) {
-                                carga(e)
                                 bateria(e)
+                                consumo(e)
                             }
                             if e.naBateria { saida(e) }
                             ultimosEventos
@@ -105,7 +105,11 @@ struct PainelView: View {
 
     private func detalheSituacao(_ e: EstadoNobreak) -> String? {
         if e.naBateria {
-            return e.bateriaBaixa ? "Bateria crítica" : "Saída \(Fmt.n(e.saida, 0)) V"
+            if e.bateriaBaixa { return "Bateria crítica" }
+            if let p = e.bateriaPct {
+                return "Bateria \(p)%" + (e.autonomiaTexto.map { " · autonomia \($0)" } ?? "")
+            }
+            return "Saída \(Fmt.n(e.saida, 0)) V"
         }
         if !e.comunicacao, e.temLeitura { return "Última leitura há \(Fmt.duracao(e.idadeLeitura))" }
         return nil
@@ -161,13 +165,16 @@ struct PainelView: View {
         .padding(.bottom, 14)
     }
 
-    private func carga(_ e: EstadoNobreak) -> some View {
+    /// Consumo em W (o "carga" do nobreak): a % fica de apoio, com a barra até a sobrecarga.
+    private func consumo(_ e: EstadoNobreak) -> some View {
         let limite = nobreak.ajustes?.sobrecarga ?? 80
         let cor = e.carga >= limite ? Tema.vermelho : (e.carga >= limite - 20 ? Tema.laranja : Tema.verde)
-        return Cartao(titulo: "Carga", icone: "gauge.with.dots.needle.33percent") {
-            Text("\(e.carga)%")
-                .font(.title.weight(.bold).monospacedDigit())
+        return Cartao(titulo: "Consumo", icone: "gauge.with.dots.needle.33percent") {
             Text(e.cargaTexto)
+                .font(.title.weight(.bold).monospacedDigit())
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            Text("\(e.carga)% do nobreak")
                 .font(.caption)
                 .foregroundStyle(Tema.texto2)
             ProgressView(value: min(Double(e.carga), 100), total: 100)
@@ -175,19 +182,54 @@ struct PainelView: View {
         }
     }
 
+    /// Carga estimada da bateria (firmware 1.0.4 em diante); antes disso, a tensão.
     private func bateria(_ e: EstadoNobreak) -> some View {
-        Cartao(titulo: "Bateria", icone: e.naBateria ? "battery.50percent" : "battery.100percent.bolt") {
-            Text("\(Fmt.n(e.batBanco)) V")
-                .font(.title.weight(.bold).monospacedDigit())
-                .foregroundStyle(e.bateriaBaixa ? Tema.vermelho : .primary)
-            Text("\(Fmt.n(e.batUnidade, 2)) V por bateria")
-                .font(.caption)
-                .foregroundStyle(Tema.texto2)
-            if e.batMin > 0 {
-                Text("\(e.naBateria ? "menor agora" : "menor na última queda"): \(Fmt.n(e.batMin)) V")
+        Cartao(titulo: "Bateria", icone: iconeBateria(e)) {
+            if let p = e.bateriaPct {
+                let aviso = nobreak.ajustes?.avisoBat ?? 20
+                let cor = e.bateriaBaixa || p <= aviso ? Tema.vermelho : (p <= 40 ? Tema.laranja : Tema.verde)
+                Text("\(p)%")
+                    .font(.title.weight(.bold).monospacedDigit())
+                    .foregroundStyle(e.bateriaBaixa || p <= aviso ? Tema.vermelho : .primary)
+                    .contentTransition(.numericText())
+                if let a = e.autonomiaTexto {
+                    Text(e.naBateria ? "autonomia \(a)" : "se faltar energia: \(a)")
+                        .font(.caption)
+                        .foregroundStyle(Tema.texto2)
+                }
+                if !e.naBateria {
+                    Text(e.recarregando ? "recarregando" : "carregada")
+                        .font(.caption)
+                        .foregroundStyle(Tema.texto2)
+                }
+                ProgressView(value: Double(p), total: 100)
+                    .tint(cor)
+                Text("\(Fmt.n(e.batBanco)) V · estimativa")
+                    .font(.caption2)
+                    .foregroundStyle(Tema.texto2)
+            } else {
+                Text("\(Fmt.n(e.batBanco)) V")
+                    .font(.title.weight(.bold).monospacedDigit())
+                    .foregroundStyle(e.bateriaBaixa ? Tema.vermelho : .primary)
+                Text("\(Fmt.n(e.batUnidade, 2)) V por bateria")
                     .font(.caption)
                     .foregroundStyle(Tema.texto2)
+                Text("A porcentagem vem com o firmware 1.0.4")
+                    .font(.caption2)
+                    .foregroundStyle(Tema.texto2)
             }
+        }
+    }
+
+    private func iconeBateria(_ e: EstadoNobreak) -> String {
+        if !e.naBateria { return "battery.100percent.bolt" }
+        guard let p = e.bateriaPct else { return "battery.50percent" }
+        switch p {
+        case 76...: return "battery.100percent"
+        case 51...75: return "battery.75percent"
+        case 26...50: return "battery.50percent"
+        case 11...25: return "battery.25percent"
+        default: return "battery.0percent"
         }
     }
 
