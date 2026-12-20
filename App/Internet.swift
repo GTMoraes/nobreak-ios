@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// O nobreak pela internet: o Worker da Cloudflare (nobreak.frx9.com), por https.
@@ -11,6 +12,8 @@ enum Internet {
         var instancia: UInt32 = 0
         var estado: EstadoNobreak?
         var eventos: [Evento] = []
+        /// A Atividade ao Vivo no Worker (1.3): aparelhos registrados e o último envio à Apple.
+        var la: [String: Any]?
     }
 
     static let sessao: URLSession = {
@@ -49,6 +52,7 @@ enum Internet {
         if let t = (j["recebido"] as? NSNumber)?.doubleValue { r.recebido = Date(timeIntervalSince1970: t) }
         if let i = j["instancia"] as? NSNumber { r.instancia = i.uint32Value }
         if let b = j["pacote"] as? String, let d = Data(base64Encoded: b) { r.estado = EstadoNobreak(d) }
+        r.la = j["la"] as? [String: Any]
         if let lista = j["eventos"] as? [[String: Any]] {
             r.eventos = lista.compactMap { item -> Evento? in
                 guard let b = item["pacote"] as? String, let d = Data(base64Encoded: b), var e = Evento(d) else { return nil }
@@ -114,6 +118,29 @@ enum Internet {
             let m = j?["erro"] as? String ?? "HTTP \(cod)"
             throw ErroApp("O Worker recusou o comando: \(m).")
         }
+    }
+
+    /// Atividade ao Vivo (1.3): conta ao Worker o código de início, a atividade da vez, o fim e os ajustes.
+    /// ts(8, ms) | json | HMAC-SHA256(chave, "NBL1" + ts + json)
+    static func registraLA(_ j: [String: Any], chave: Data) async throws -> [String: Any] {
+        guard let base = Pref.enderecoURL else { throw ErroApp("O endereço do Worker não é válido.") }
+        var corpo = Data()
+        corpo.p64(UInt64(Date().timeIntervalSince1970 * 1000))
+        corpo.append(try JSONSerialization.data(withJSONObject: j))
+        var assinar = Data("NBL1".utf8)
+        assinar.append(corpo)
+        corpo.append(Data(HMAC<SHA256>.authenticationCode(for: assinar, using: SymmetricKey(data: chave))))
+        var r = URLRequest(url: base.appendingPathComponent("la"))
+        r.httpMethod = "POST"
+        r.httpBody = corpo
+        r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        let (d, resp) = try await sessao.data(for: r)
+        let cod = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let o = ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any]) ?? [:]
+        if cod == 404 { throw ErroApp("O Worker ainda não tem a Atividade ao Vivo: cole o worker.js novo.") }
+        if cod == 401 { throw ErroApp("O Worker não aceitou a chave: a CHAVE dele é outra.") }
+        guard cod == 200 else { throw ErroApp((o["erro"] as? String) ?? "O Worker respondeu \(cod).") }
+        return o
     }
 
     static func traduz(_ e: Error) -> String {

@@ -9,7 +9,7 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "1.3.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
@@ -22,9 +22,13 @@ targets:
     platform: iOS
     sources:
       - App
-    # o log no iPhone (LogBanco.swift) usa o SQLite do próprio iOS
+      - Compartilhado
     dependencies:
+      # o log no iPhone (LogBanco.swift) usa o SQLite do próprio iOS
       - sdk: libsqlite3.tbd
+      # 1.3: a Atividade ao Vivo (tela de bloqueio e Ilha Dinâmica) vai dentro do app, em PlugIns/
+      - target: NobreakAtividade
+        embed: true
     info:
       path: App/Info.plist
       properties:
@@ -52,6 +56,9 @@ targets:
           - CFBundleURLName: com.gtm.nobreak
             CFBundleURLSchemes:
               - nobreak
+        # 1.3: a Atividade ao Vivo da queda (o Worker começa e atualiza pelo push da Apple)
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gtm.nobreak
@@ -60,4 +67,30 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # 1.3: o push da Atividade ao Vivo. O App ID com.gtm.nobreak precisa da capability Push
+        # Notifications; o workflow assina com este arquivo e o export troca para produção.
+        CODE_SIGN_ENTITLEMENTS: Nobreak.entitlements
     scheme: {}
+
+  # 1.3: a extensão da Atividade ao Vivo. Precisa do App ID com.gtm.nobreak.atividade (sem capability).
+  NobreakAtividade:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Atividade
+      - Compartilhado
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gtm.nobreak.atividade
+        PRODUCT_NAME: NobreakAtividade
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: "YES"
+    info:
+      path: Atividade/Info.plist
+      properties:
+        CFBundleDisplayName: Nobreak
+        # mesma versão e build do app
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

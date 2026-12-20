@@ -1,6 +1,7 @@
 # gerados no build (GitHub Actions)
 Nobreak.xcodeproj/
 App/Info.plist
+Atividade/Info.plist
 build/
 Payload/
 *.ipa

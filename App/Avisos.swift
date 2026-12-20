@@ -14,7 +14,9 @@ enum Avisos {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    static func avisa(_ e: Evento) {
+    /// `adiarQueda` (1.3): com a Atividade ao Vivo por push pronta, o aviso de queda espera 20 s; se a
+    /// atividade chegar antes (ela já avisa), este aviso é cancelado e não sai em dobro.
+    static func avisa(_ e: Evento, adiarQueda: Bool = false) {
         guard ligados, e.grupo.ligado else { return }
         let c = UNMutableNotificationContent()
         c.title = e.titulo
@@ -22,8 +24,17 @@ enum Avisos {
         c.sound = .default
         c.threadIdentifier = "nobreak"
         c.userInfo = ["evento": Int(e.id)]
-        let r = UNNotificationRequest(identifier: "evento-\(e.id)", content: c, trigger: nil)
+        let adia = adiarQueda && e.tipo == 2
+        let r = UNNotificationRequest(identifier: adia ? idQuedaAdiada : "evento-\(e.id)", content: c,
+                                      trigger: adia ? UNTimeIntervalNotificationTrigger(timeInterval: 20, repeats: false) : nil)
         UNUserNotificationCenter.current().add(r)
+    }
+
+    static let idQuedaAdiada = "queda-adiada"
+
+    /// A Atividade ao Vivo chegou: o aviso de queda que estava esperando não sai.
+    static func cancelaQuedaAdiada() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [idQuedaAdiada])
     }
 
     static func teste() {

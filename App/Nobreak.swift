@@ -47,7 +47,9 @@ final class Nobreak {
 
     private let bt = Bluetooth()  // let: o @Observable não acompanha
     @ObservationIgnored private var instancia: UInt32 = 0
-    @ObservationIgnored private var primeiroPlano = true
+    // começa fora: o iOS pode abrir o app em segundo plano (push da Atividade ao Vivo, Bluetooth);
+    // com a tela aberta, a fase da cena avisa em seguida
+    @ObservationIgnored private var primeiroPlano = false
     @ObservationIgnored private var bleDesde = Date()
     @ObservationIgnored private var ultimoHistInternet = Date.distantPast
     @ObservationIgnored private var ultimoHistBle = Date.distantPast
@@ -68,6 +70,7 @@ final class Nobreak {
     init() {
         carrega()
         bt.dono = self
+        AtividadeAoVivo.shared.aoMudarRodando = { [weak self] _ in self?.atualizaAssinatura() }
         relogio = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tique() }
         }
@@ -105,6 +108,7 @@ final class Nobreak {
             estado = e
             origem = .bluetooth
             atualizadoEm = Date()
+            AtividadeAoVivo.shared.recebeu(e)
             if !e.horaCerta, !mandouHora, temChave {
                 mandouHora = true
                 enviaAssinado(.hora, Comandos.u32(UInt32(Date().timeIntervalSince1970)))
@@ -124,8 +128,15 @@ final class Nobreak {
     /// Tela aberta ou fechada.
     func fase(_ ativo: Bool) {
         primeiroPlano = ativo
-        bt.assinaEstado(ativo)
+        atualizaAssinatura()
+        AtividadeAoVivo.shared.appFicouAtivo(ativo)
         if ativo, conectadoPorBluetooth { pedeHist() }
+    }
+
+    /// O estado (a cada 2 s) com a tela aberta, ou com a Atividade ao Vivo na tela (perto do nobreak,
+    /// o app atualiza a atividade pelo Bluetooth também em segundo plano). Fora isso, só o evento.
+    private func atualizaAssinatura() {
+        bt.assinaEstado(primeiroPlano || AtividadeAoVivo.shared.rodando)
     }
 
     func esquecerNobreak() {
@@ -297,7 +308,9 @@ final class Nobreak {
                 estado = e
                 origem = .internet
                 atualizadoEm = r.recebido ?? Date()
+                if r.online { AtividadeAoVivo.shared.recebeu(e) }
             }
+            if let la = r.la { AtividadeAoVivo.shared.statusWorker = la }
             if r.instancia != 0 { trocaInstancia(r.instancia) }
             junta(r.eventos, aoVivo: false)
             if Date().timeIntervalSince(ultimoHistInternet) > 60 {
@@ -321,7 +334,10 @@ final class Nobreak {
             eventos.append(e)
             mudou = true
             // só os que chegam na hora pelo Bluetooth avisam (os atrasados o Bark já avisou)
-            if aoVivo { Avisos.avisa(e) }
+            if aoVivo {
+                Avisos.avisa(e, adiarQueda: AtividadeAoVivo.shared.pushPronto)
+                AtividadeAoVivo.shared.eventoAoVivo(e)
+            }
         }
         // a hora que o ESP descobriu depois vem nas listas: atualiza os que estavam sem hora
         for e in novos where e.hora > 0 {
@@ -481,6 +497,7 @@ final class Nobreak {
     private func guardaChave(_ hex: String, nova: Bool) {
         Chaveiro.guarda(hex)
         temChave = true
+        Task { await AtividadeAoVivo.shared.registra() }
         aviso = nova
             ? "Chave nova gravada no nobreak e no iPhone. Agora copie (Ajustes › Chave) e cole no segredo CHAVE do Worker: até lá, a leitura de longe e o Bark param."
             : "O nobreak recebeu a chave do iPhone."
@@ -492,6 +509,8 @@ final class Nobreak {
         guard t.count == 64, Data(hex: t) != nil else { return false }
         Chaveiro.guarda(t)
         temChave = true
+        // com a chave, o app já se registra no Worker para a Atividade ao Vivo
+        Task { await AtividadeAoVivo.shared.registra() }
         return true
     }
 

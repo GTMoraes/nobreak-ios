@@ -1,8 +1,12 @@
 # Vai em .github/workflows/build-ipa.yml (a ponte não grava dentro de .github; mova com Move-Item, ver LEIA-ME.md)
-name: Gerar o IPA (AltStore)
+name: Gerar o IPA (AltStore e link assinado)
 
-# Compila o app num macOS do GitHub, sem assinatura, e publica o .ipa num Release.
-# Quem assina e instala é o AltStore, no iPhone (com o Apple ID).
+# Compila o app num macOS do GitHub e publica num Release:
+#  - Nobreak.ipa, sem assinatura: o AltStore assina e instala no iPhone (com o Apple ID, sem push);
+#  - Nobreak-assinado.ipa e manifest.plist (1.3): assinado pela sua conta paga (ad hoc, cloud signing com a
+#    chave da API do App Store Connect), com o push da Atividade ao Vivo. Instala pelo link do Worker:
+#    https://nobreak.frx9.com/app (o iPhone precisa estar registrado em Devices). Sem os 4 segredos
+#    (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID), só o da AltStore.
 
 on:
   push:
@@ -16,13 +20,16 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write   # para criar o Release com o .ipa
+  contents: write   # para criar o Release com os .ipa
 
 jobs:
   ipa:
     # Imagem com Xcode 27 e o SDK do iOS 27 (a mesma do Adaptador DeWalt)
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 50
+    env:
+      # o endereço do Worker (o link de instalação e o manifest apontam para ele)
+      WORKER_URL: ${{ vars.WORKER_URL || 'https://nobreak.frx9.com' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,17 +42,18 @@ jobs:
           echo "SDK do iOS: $(xcrun --sdk iphoneos --show-sdk-version)"
 
       - name: Conferir quais .swift entram no build
-        # O XcodeGen compila SO a pasta App/ (project.yml). Um .swift em outra pasta e ignorado
-        # em silencio e o build sai verde com o codigo velho.
+        # O XcodeGen compila SO as pastas do project.yml: App/ (o app), Atividade/ (a Atividade ao Vivo) e
+        # Compartilhado/ (os dois). Um .swift em outra pasta e ignorado em silencio e o build sai verde
+        # com o codigo velho.
         run: |
           set -euo pipefail
           echo "=== commit: $(git rev-parse --short HEAD) - $(git log -1 --format='%cd %s' --date=iso)"
-          for f in App/*.swift; do
-            printf "  %-30s %7s bytes  md5 %s\n" "$f" "$(wc -c < "$f" | tr -d ' ')" "$(md5 -q "$f" | cut -c1-8)"
+          for f in App/*.swift Atividade/*.swift Compartilhado/*.swift; do
+            printf "  %-40s %7s bytes  md5 %s\n" "$f" "$(wc -c < "$f" | tr -d ' ')" "$(md5 -q "$f" | cut -c1-8)"
           done
-          FORA="$(find . -name '*.swift' -not -path './App/*' -not -path './build*' -not -path './.git/*')"
+          FORA="$(find . -name '*.swift' -not -path './App/*' -not -path './Atividade/*' -not -path './Compartilhado/*' -not -path './build*' -not -path './.git/*')"
           if [ -n "$FORA" ]; then
-            echo "!!! .swift FORA da pasta App/ (o build ignora):"
+            echo "!!! .swift FORA das pastas do build (o build ignora):"
             echo "$FORA"
             exit 1
           fi
@@ -71,6 +79,24 @@ jobs:
           print("descobertas:", sorted(listadas))
           if faltando:
               sys.exit(f"!!! declaradas mas NAO descobertas: {faltando}")
+          PY
+
+      - name: Conferir os campos da Atividade ao Vivo (app e worker.js)
+        # O Worker manda o estado em JSON pela Apple: um campo que falte de um lado o iOS nao decodifica,
+        # e a atividade para de atualizar sem erro nenhum.
+        run: |
+          python3 - <<'PY'
+          import re, sys, pathlib
+          s = pathlib.Path("Compartilhado/NobreakAtributos.swift").read_text()
+          bloco = s[s.index("struct ContentState"):s.index("var nome: String")]
+          campos = re.findall(r"^\s*var (\w+):", bloco, re.M)
+          # sem "?": o JSON precisa trazer sempre (o Codable do iOS nao usa o valor padrao)
+          obrig = [c for c in campos if not re.search(rf"var {c}: [^=\n]*\?", bloco)]
+          print("campos:", campos, "| sempre presentes:", obrig)
+          if obrig != ["fase", "desde", "nivel", "atualizado"]:
+              sys.exit("!!! mudou o ContentState: confira o worker.js (conteudoLA) e o PROTOCOLO.md")
+          if 'struct NobreakAtributos: ActivityAttributes' not in s:
+              sys.exit('!!! o worker.js manda "attributes-type": "NobreakAtributos"')
           PY
 
       - name: Carimbar a versao no app
@@ -105,7 +131,7 @@ jobs:
             build 2>&1 | tee xcodebuild.log | grep -E "error:|warning: .*(deprecated|unavailable)|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" xcodebuild.log
 
-      - name: Conferir o Info.plist do app (segundo plano, Bluetooth, nobreak://, icone)
+      - name: Conferir o Info.plist do app e a Atividade ao Vivo no bundle
         run: |
           python3 - <<'PY'
           import plistlib, pathlib, sys
@@ -122,13 +148,23 @@ jobs:
           prim = d.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
           if not prim.get("CFBundleIconFiles") and not prim.get("CFBundleIconName"):
               erros.append("Info.plist sem o icone")
+          if not d.get("NSSupportsLiveActivities"):
+              erros.append("falta NSSupportsLiveActivities (sem ele o iOS recusa a Atividade ao Vivo)")
+          ext = app / "PlugIns" / "NobreakAtividade.appex" / "Info.plist"
+          if not ext.exists():
+              erros.append("a extensao da Atividade ao Vivo NAO esta em PlugIns/")
+          else:
+              e = plistlib.loads(ext.read_bytes())
+              print("extensao:", e.get("CFBundleIdentifier"), e.get("NSExtension"), "build", e.get("CFBundleVersion"))
+              if e.get("CFBundleVersion") != d.get("CFBundleVersion"):
+                  erros.append("a extensao com build diferente do app")
           print("versao", d.get("CFBundleShortVersionString"), "build", d.get("CFBundleVersion"), "| id", d.get("CFBundleIdentifier"))
           if erros:
               sys.exit("!!! " + "\n!!! ".join(erros))
           print("OK")
           PY
 
-      - name: Empacotar o .ipa
+      - name: Empacotar o .ipa da AltStore
         run: |
           set -euo pipefail
           APP="build/Build/Products/Release-iphoneos/Nobreak.app"
@@ -139,27 +175,132 @@ jobs:
           zip -qry Nobreak.ipa Payload
           ls -lh Nobreak.ipa
 
-      - name: Publicar o .ipa num Release
+      - name: Assinar pela sua conta (link assinado, ad hoc)
+        id: assinado
+        continue-on-error: true
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "Sem os segredos do App Store Connect: so o IPA da AltStore."
+            echo "### Link assinado pulado: faltam os 4 segredos (PUSH-PASSO-A-PASSO.md, passo 2)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          set -euo pipefail
+          K="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$K"
+          trap 'rm -f "$K"' EXIT
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$K" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project Nobreak.xcodeproj -scheme Nobreak -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build-ah -archivePath build-ah/Nobreak.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            archive 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+          grep -q "ARCHIVE SUCCEEDED" archive.log
+          APP=build-ah/Nobreak.xcarchive/Products/Applications/Nobreak.app
+          # de dentro para fora: a extensao primeiro, depois o app com o push (o export re-assina tudo na
+          # nuvem com o certificado de distribuicao e um perfil ad hoc com os iPhones registrados)
+          for X in "$APP"/PlugIns/*.appex; do
+            [ -d "$X" ] && { echo "assinando $X"; codesign --force --sign - "$X"; }
+          done
+          codesign --force --sign - --entitlements Nobreak.entitlements "$APP"
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>release-testing</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>thinning</key><string>&lt;none&gt;</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build-ah/Nobreak.xcarchive -exportPath build-ah/export \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" "${AUTH[@]}" 2>&1 | tee export.log
+          grep -q "EXPORT SUCCEEDED" export.log
+          IPA="$(ls build-ah/export/*.ipa | head -1)"
+          cp "$IPA" Nobreak-assinado.ipa
+          ls -lh Nobreak-assinado.ipa
+
+          # conferir: perfil ad hoc com iPhone, o push (aps-environment production) e as assinaturas
+          rm -rf ver && mkdir ver && unzip -q Nobreak-assinado.ipa -d ver
+          APPV=ver/Payload/Nobreak.app
+          security cms -D -i "$APPV/embedded.mobileprovision" > perfil.plist
+          codesign -d --entitlements - --xml "$APPV" > ent.plist 2>/dev/null \
+            || codesign -d --entitlements :- "$APPV" > ent.plist 2>/dev/null || true
+          codesign --verify --deep --strict "$APPV"
+          python3 - <<'PY'
+          import plistlib, sys, datetime
+          p = plistlib.load(open("perfil.plist", "rb"))
+          n = len(p.get("ProvisionedDevices", []))
+          aps = p.get("Entitlements", {}).get("aps-environment")
+          import re
+          raw = open("ent.plist", "rb").read()
+          try:
+              e = plistlib.loads(raw)
+          except Exception:
+              m = re.search(rb"aps-environment</key>\s*<string>(\w+)", raw)
+              e = {"aps-environment": m.group(1).decode()} if m else {}
+          print("perfil:", p.get("Name"), "| vence:", p.get("ExpirationDate"), "| iPhones no perfil:", n)
+          print("push no perfil:", aps, "| push no app:", e.get("aps-environment"))
+          erros = []
+          if n == 0:
+              erros.append("o perfil nao tem nenhum iPhone (Devices no developer.apple.com)")
+          if aps != "production" or e.get("aps-environment") != "production":
+              erros.append("sem o push de producao: confira a capability Push Notifications no App ID com.gtm.nobreak")
+          if erros:
+              sys.exit("!!! " + "\n!!! ".join(erros))
+          vence = p.get("ExpirationDate")
+          with open("vence.txt", "w") as f:
+              f.write(vence.strftime("%d/%m/%Y") if isinstance(vence, datetime.datetime) else str(vence))
+          PY
+
+          # o manifest do link de instalacao (itms-services): o .ipa vem pelo Worker, que busca neste Release
+          VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APPV/Info.plist")"
+          TAG="build-${GITHUB_RUN_NUMBER}" VER="$VER" python3 - <<'PY'
+          import os, plistlib
+          w = os.environ["WORKER_URL"].rstrip("/")
+          m = {"items": [{
+              "assets": [{"kind": "software-package", "url": f"{w}/app/Nobreak.ipa?tag={os.environ['TAG']}"}],
+              "metadata": {"bundle-identifier": "com.gtm.nobreak", "bundle-version": os.environ["VER"],
+                           "kind": "software", "title": "Nobreak"}}]}
+          with open("manifest.plist", "wb") as f:
+              plistlib.dump(m, f)
+          print(open("manifest.plist").read())
+          PY
+
+      - name: Publicar os .ipa num Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           TAG="build-${GITHUB_RUN_NUMBER}"
           QUANDO="$(TZ=America/Recife date '+%d/%m/%Y %H:%M')"
-          gh release create "$TAG" Nobreak.ipa \
+          ARQ=(Nobreak.ipa)
+          NOTA="IPA sem assinatura, gerado em $QUANDO: instale pelo AltStore, que assina com o seu Apple ID."
+          if [ -f Nobreak-assinado.ipa ] && [ -f manifest.plist ]; then
+            ARQ+=(Nobreak-assinado.ipa manifest.plist)
+            NOTA="$NOTA Nobreak-assinado.ipa: assinado pela conta (ad hoc, com o push da Atividade ao Vivo); instale pelo link ${WORKER_URL}/app"
+          fi
+          gh release create "$TAG" "${ARQ[@]}" \
             --target "$GITHUB_SHA" --latest \
             --title "Nobreak build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" \
-            --notes "IPA sem assinatura, gerado em $QUANDO. Instale pelo AltStore, que assina com o seu Apple ID."
-          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Nobreak.ipa"
+            --notes "$NOTA"
           ULTIMO="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Nobreak.ipa"
           {
             echo "## Nobreak build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})"
             echo ""
-            echo "No iPhone, abra no Safari para instalar pelo AltStore:"
-            echo ""
-            echo "    altstore://install?url=$URL"
-            echo ""
-            echo "Link fixo, sempre o build mais novo (bom para guardar):"
+            if [ -f Nobreak-assinado.ipa ]; then
+              echo "**Link assinado** (com o push da Atividade ao Vivo). No iPhone, abra no Safari:"
+              echo ""
+              echo "    ${WORKER_URL}/app"
+              echo ""
+              echo "O perfil vale ate $(cat vence.txt 2>/dev/null || echo '?'). Depois disso, um build novo renova."
+              echo ""
+            fi
+            echo "AltStore (sem push), link fixo:"
             echo ""
             echo "    altstore://install?url=$ULTIMO"
             echo ""
@@ -167,13 +308,25 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Resumo dos erros (se falhar)
-        if: failure()
+        if: failure() || steps.assinado.outcome == 'failure'
         run: |
           [ -f xcodebuild.log ] && grep -n "error:" xcodebuild.log | head -80 || true
+          [ -f archive.log ] && grep -n "error:" archive.log | head -40 || true
+          [ -f export.log ] && grep -niE "error|failed|denied|permission" export.log | head -60 || true
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: logs
-          path: xcodebuild.log
+          path: |
+            xcodebuild.log
+            archive.log
+            export.log
           if-no-files-found: ignore
+
+      - name: O link assinado falhou
+        # o IPA da AltStore saiu mesmo assim; o vermelho aqui e para voce ver e me mandar o log
+        if: steps.assinado.outcome == 'failure'
+        run: |
+          echo "### O link assinado falhou (o IPA da AltStore saiu). Baixe o artefato logs e salve o export.log em app-ios\\logs\\" >> "$GITHUB_STEP_SUMMARY"
+          exit 1

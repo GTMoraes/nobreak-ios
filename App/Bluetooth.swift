@@ -6,7 +6,10 @@ import Foundation
 /// reaparece, também com o app em segundo plano, pelo modo bluetooth-central).
 ///
 /// Em segundo plano o app fica assinado só no "evento" (o iPhone acorda só quando acontece alguma
-/// coisa); o "estado", que chega a cada 2 s, só com a tela aberta.
+/// coisa); o "estado", que chega a cada 2 s, só com a tela aberta ou com a Atividade ao Vivo na tela.
+///
+/// 1.3: com a restauração do Bluetooth, se o iOS encerrar o app para liberar memória, ele relança o app
+/// em segundo plano quando o ESP manda um evento (a queda, por exemplo), em vez de perder a conexão.
 final class Bluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     enum Situacao: Equatable {
         case desligado, semPermissao, procurando, conectando, conectado
@@ -30,12 +33,13 @@ final class Bluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     private var chComando: CBCharacteristic?
     private var chResposta: CBCharacteristic?
     private(set) var situacao: Situacao = .desligado
-    private var estadoAssinado = true
+    private var estadoAssinado = false   // a tela aberta (Nobreak.fase) liga
     private let chaveId = "nobreak.periferico"
 
     override init() {
         super.init()
-        central = CBCentralManager(delegate: self, queue: .main)
+        central = CBCentralManager(delegate: self, queue: .main,
+                                   options: [CBCentralManagerOptionRestoreIdentifierKey: "nobreak.central"])
     }
 
     var pronto: Bool { periferico?.state == .connected && chComando != nil && situacao == .conectado }
@@ -88,7 +92,12 @@ final class Bluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
         periferico = p
         p.delegate = self
         muda(.conectando)
-        central.connect(p, options: nil)
+        if p.state == .connected {
+            // restaurado pelo iOS já conectado: só refaz as características (o didConnect não vem)
+            p.discoverServices([UUIDs.servico])
+        } else {
+            central.connect(p, options: nil)
+        }
     }
 
     private func limpa() {
@@ -99,6 +108,14 @@ final class Bluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     }
 
     // MARK: central
+
+    /// O iOS relançou o app em segundo plano por causa do Bluetooth: retoma o ESP que estava guardado.
+    func centralManager(_ c: CBCentralManager, willRestoreState dict: [String: Any]) {
+        if let ps = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral], let p = ps.first {
+            periferico = p
+            p.delegate = self
+        }
+    }
 
     func centralManagerDidUpdateState(_ c: CBCentralManager) {
         switch c.state {

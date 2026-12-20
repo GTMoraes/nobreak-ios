@@ -25,6 +25,7 @@ struct AjustesView: View {
                 internet
                 limitesSecao
                 avisos
+                atividadeSecao
                 manutencao
                 sobre
             }
@@ -297,6 +298,61 @@ struct AjustesView: View {
         } footer: {
             Text("Os do app chegam pelo Bluetooth, com o iPhone perto do nobreak. Fechar o app à força (deslizar para cima) para esses avisos até abrir de novo. O Bark continua avisando sempre, de qualquer lugar.")
         }
+    }
+
+    // MARK: Atividade ao Vivo (1.3)
+
+    private var la: AtividadeAoVivo { AtividadeAoVivo.shared }
+
+    private var atividadeSecao: some View {
+        Section {
+            Toggle("Começar sozinha na queda", isOn: Binding(get: { la.ligada }, set: { la.mudaLigada($0) }))
+            Picker("Some depois que a energia volta", selection: Binding(get: { la.someMin }, set: { la.mudaSome($0) })) {
+                ForEach([1, 5, 15, 30, 60], id: \.self) { m in
+                    Text(m == 60 ? "1 h" : "\(m) min").tag(m)
+                }
+            }
+            LabeledContent("Situação") {
+                Text(la.situacao)
+                    .multilineTextAlignment(.trailing)
+            }
+            if let w = la.statusWorker {
+                LabeledContent("No Worker") {
+                    Text(textoWorker(w))
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+            Button("Testar agora (some sozinha em 1 min)") {
+                Task { nobreak.aviso = await la.testar() }
+            }
+            .disabled(!nobreak.temChave)
+            if la.rodando {
+                Button("Tirar da tela agora", role: .destructive) { la.encerrarAgora() }
+            }
+        } header: {
+            Text("Atividade ao Vivo")
+        } footer: {
+            Text("Na queda de energia, o Worker começa a atividade pelo push da Apple, com o app fechado e de qualquer lugar, e atualiza bateria, autonomia e consumo até a energia voltar. Precisa do app instalado pelo link assinado (o da AltStore não recebe push). Com ela pronta, a queda não avisa em dobro: o Bark só avisa a queda se a atividade não começar em 1 min.")
+        }
+    }
+
+    /// "1 aparelho pronto · Apple: ok às 09:45"
+    private func textoWorker(_ w: [String: Any]) -> String {
+        if (w["configurado"] as? Bool) == false { return "falta o push no Worker (segredos APNS_)" }
+        let n = (w["prontos"] as? NSNumber)?.intValue ?? 0
+        var t = n == 1 ? "1 aparelho pronto" : "\(n) aparelhos prontos"
+        if let a = w["apns"] as? [String: Any], let cod = (a["cod"] as? NSNumber)?.intValue, cod != 0 || a["motivo"] != nil {
+            let m = (a["motivo"] as? String) ?? ""
+            var r = cod == 200 ? "Apple: ok" : "Apple: \(cod)\(m.isEmpty ? "" : " " + m)"
+            if let h = (a["hora"] as? NSNumber)?.doubleValue, h > 0 {
+                let f = DateFormatter()
+                f.locale = Locale(identifier: "pt_BR")
+                f.dateFormat = "dd/MM HH:mm"
+                r += " em " + f.string(from: Date(timeIntervalSince1970: h))
+            }
+            t += " · " + r
+        }
+        return t
     }
 
     // MARK: manutenção

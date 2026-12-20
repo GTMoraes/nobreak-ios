@@ -2,8 +2,9 @@
 
 Mostra o nobreak KP-594 lido pelo ESP32-C6: entrada, consumo, bateria, saída na bateria, gráfico e
 eventos. SwiftUI com o visual do app Rede (vidro do iOS 26), CoreBluetooth e Swift Charts, sem
-dependências. iOS 26 ou mais novo, só iPhone. Instalação pelo AltStore (IPA sem assinatura, gerado no
-GitHub Actions).
+dependências. iOS 26 ou mais novo, só iPhone. Desde o 1.3, duas instalações saem do mesmo build no
+GitHub Actions: pelo **link assinado** (assinado pela sua conta paga, com o push da Atividade ao Vivo:
+https://nobreak.frx9.com/app) e pelo **AltStore** (IPA sem assinatura, sem push).
 
 - **Painel:** situação (na rede, na bateria há quanto tempo, sem resposta, sobrecarga, rede baixa ou
   alta), tensão de entrada grande com a faixa de 191 a 233 V, frequência, bateria em % com a autonomia
@@ -27,6 +28,13 @@ GitHub Actions).
   janela de manutenção, reiniciar o ESP32.
 - **1.2:** textos sem a palavra "carga" (o resumo de notificações do iPhone confundia com a bateria) e
   o evento novo "Bateria em 20%".
+- **Atividade ao Vivo (1.3):** na queda de energia, a tela de bloqueio e a Ilha Dinâmica mostram há
+  quanto tempo o nobreak está na bateria, a bateria em %, a autonomia, até que horas ela dura e o
+  consumo; quando a energia volta, o resumo ("Ficou 6 min 27 s na bateria · bateria em 92%"), que some
+  sozinho depois de 5 min (Ajustes). Quem começa e atualiza é o Worker, pelo push da Apple, com o app
+  fechado e de qualquer lugar; perto do nobreak o app atualiza também pelo Bluetooth. Só no app do link
+  assinado (o da AltStore não recebe push: nele a atividade só aparece com o app aberto). Ajustes ›
+  Atividade ao Vivo: ligar e desligar, o tempo na tela, a situação e **Testar agora**.
 
 ## Como ele conecta
 
@@ -42,7 +50,10 @@ GitHub Actions).
   reiniciar e limites (pela fila do Worker; o ESP busca em até 10 s). Wi-Fi, chave e janela de
   manutenção só de perto.
 - Em casa, com o app em segundo plano, o mesmo evento chega duas vezes (app e Bark). Para ficar só com
-  o Bark: Ajustes › Avisos › Avisos do app.
+  o Bark: Ajustes › Avisos › Avisos do app. Com a Atividade ao Vivo pronta (1.3), o aviso de queda do
+  app espera 20 s e não sai se a atividade aparecer.
+- **Restauração do Bluetooth (1.3):** se o iOS encerrar o app para liberar memória, ele relança o app
+  em segundo plano quando o ESP manda um evento, em vez de perder a conexão.
 
 ## Estrutura
 
@@ -63,9 +74,14 @@ app-ios/                          ← esta pasta é o repositório
 │   ├── LogBanco.swift            o log no iPhone (SQLite do iOS): guardar, por dia, busca
 │   ├── LogNobreak.swift          sincroniza o log (Bluetooth e Worker)
 │   ├── LogView.swift             a aba Log
+│   ├── AtividadeAoVivo.swift     a Atividade ao Vivo (1.3): códigos de push ao Worker, atualização local
 │   ├── BuildInfo.swift           reescrito pelo workflow (build e commit no rodapé)
 │   └── Assets.xcassets           ícone (desenho original, gerado por ferramentas/icone.py)
-├── PARA-A-PASTA-.github-workflows/build-ipa.yml   → vai para .github/workflows/
+├── Atividade/NobreakAtividade.swift   a extensão: tela de bloqueio e Ilha Dinâmica (1.3)
+├── Compartilhado/NobreakAtributos.swift   o estado da atividade (o app, a extensão e o Worker)
+├── Nobreak.entitlements          o push (aps-environment) do link assinado
+├── .github/workflows/build-ipa.yml   o build (AltStore e link assinado); a ponte grava em
+│                                 PARA-A-PASTA-.github-workflows/ e o Move-Item põe aqui
 ├── .gitignore, .gitattributes
 └── ferramentas/icone.py
 ```
@@ -128,10 +144,26 @@ Se o Safari não abrir o `altstore://`: baixe o `Nobreak.ipa` em Releases pelo S
 5. **Ajustes › Chave › Copiar o link da página:** o endereço da página de longe, para abrir em qualquer
    navegador (ele guarda o acesso).
 
+## Instalar pelo link assinado (1.3, com a Atividade ao Vivo)
+
+Precisa dos passos do `..\PUSH-PASSO-A-PASSO.md` (o iPhone em Devices, os App IDs com o push, os
+segredos no GitHub e na Cloudflare). A cada `git push` o workflow gera também o `Nobreak-assinado.ipa`,
+assinado pela sua conta (ad hoc: perfil com os iPhones registrados, que vale 1 ano; cada build renova).
+
+1. No iPhone, no Safari: **https://nobreak.frx9.com/app** › **Instalar** › Instalar. Ele aparece como um
+   segundo "Nobreak" ao lado do da AltStore (são apps diferentes para o iPhone).
+2. No app antigo: Ajustes › Chave › **Copiar a chave**. No novo: Ajustes › Chave, cole. Os dois não
+   dividem o Keychain.
+3. No novo: permita o Bluetooth e as notificações. Ajustes › Atividade ao Vivo deve dizer **Pronta**.
+   Toque em **Testar agora** e bloqueie a tela: a atividade de teste aparece e some em ~1 min.
+4. Com o novo funcionando, apague o da AltStore (segurar o ícone › Remover App). O ESP aceita duas
+   conexões, então os dois juntos funcionam, mas cada evento avisa duas vezes.
+
 ## Atualizar o app
 
-Cada `git push` gera um build novo. Depois é só abrir o mesmo link do AltStore: ele atualiza o app e
-mantém a chave, os eventos e o histórico.
+Cada `git push` gera um build novo. Depois é só abrir de novo o link assinado
+(https://nobreak.frx9.com/app) ou o da AltStore: o app atualiza e mantém a chave, os eventos e o
+histórico.
 
 ```powershell
 cd C:\claudin\gtm\2026\random\nobreak-esp32\app-ios
@@ -152,4 +184,10 @@ git push
 | AltStore recusa instalar | com Apple ID gratuito, o AltStore só mantém 3 apps ativos e renova a cada 7 dias |
 | Log vazio, "O Worker ainda não tem o log" | cole o `worker.js` do 1.0.2 (ou mais novo) no painel da Cloudflare |
 | Log: "O firmware da placa é anterior ao 1.0.3" | grave o 1.0.3 na placa (pelo Bluetooth só a partir dele; o Worker continua mandando tudo) |
+| Atividade ao Vivo: "Sem push" | o app é o da AltStore: instale pelo link assinado (seção acima) |
+| Atividade ao Vivo: "Desligadas no iPhone" | Ajustes do iPhone › Nobreak › Atividades ao Vivo (e Mais Frequentes) |
+| Testar agora: "A Apple recusou (403 ...)" | `InvalidProviderToken`: confira `APNS_KEY_ID`, `APNS_TEAM_ID` e o `APNS_P8` no Worker; `TopicDisallowed`: o App ID `com.gtm.nobreak` sem Push Notifications |
+| Testar agora: "A Apple recusou (400 BadDeviceToken)" | o app foi assinado para outro ambiente: me mande o resumo do build |
+| O link assinado não instala ("Não foi possível instalar") | o iPhone não está em Devices quando o build rodou: registre e rode o build de novo (Actions › Run workflow) |
+| Build: "O link assinado falhou" (vermelho, mas o IPA da AltStore saiu) | baixe o artefato `logs` e salve o `export.log` em `app-ios\logs\` |
 | **Build vermelho** no Actions | abra a execução › passo **Resumo dos erros**, ou baixe o artefato `logs` e salve o `xcodebuild.log` em `app-ios\logs\` (essa pasta não sobe ao GitHub); me avise que eu leio de lá |

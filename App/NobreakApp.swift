@@ -63,6 +63,9 @@ final class Delegado: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         Avisos.pedePermissao()
+        // a Atividade ao Vivo: o código de início e as atividades que o push do Worker começa (o iOS
+        // abre o app em segundo plano para isso; sem tela, a cena não roda, então começa aqui)
+        MainActor.assumeIsolated { AtividadeAoVivo.shared.comeca() }
         return true
     }
 
