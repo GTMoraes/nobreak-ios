@@ -380,6 +380,7 @@ struct AjustesView: View {
         Section {
             LabeledContent("App", value: versaoApp)
             LabeledContent("Build", value: "\(BuildInfo.run) · \(BuildInfo.commit) · \(BuildInfo.date)")
+            LinhaAtualizacao()
             if let e = nobreak.estado {
                 LabeledContent("Firmware", value: e.versaoFirmware)
                 LabeledContent("Leituras", value: "\(Fmt.inteiro(e.validas)) ok, \(Fmt.inteiro(e.falhas)) sem valor")

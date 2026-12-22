@@ -41,8 +41,11 @@ struct RaizView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        // o toque no aviso do Bark abre nobreak://
-        .onOpenURL { _ in aba = 0 }
+        .safeAreaInset(edge: .top, spacing: 0) { FaixaAtualizacao() }
+        // o toque no aviso do Bark abre nobreak://; no de atualização, nobreak://atualizar
+        .onOpenURL { url in if !Atualizacao.shared.abriu(url) { aba = 0 } }
+        .onAppear { ligarAtualizacao() }
+        .onChange(of: fase) { _, nova in Atualizacao.shared.faseMudou(nova) }
         .onChange(of: nobreak.pedeAba) { _, nova in
             guard let nova else { return }
             aba = nova
@@ -54,6 +57,13 @@ struct RaizView: View {
             await nobreak.cicloInternet()
         }
         .aviso(Binding(get: { nobreak.aviso }, set: { nobreak.aviso = $0 }))
+    }
+
+    /// Nada aqui precisa terminar antes de o app se fechar. O que muda: fechado, ele não ouve o Bluetooth.
+    private func ligarAtualizacao() {
+        Atualizacao.shared.avisar = { Nobreak.shared.aviso = $0 }
+        Atualizacao.shared.lembrete = "Depois abra o Nobreak de novo, para os avisos pelo Bluetooth voltarem."
+        Task { await Atualizacao.shared.procurar() }
     }
 }
 

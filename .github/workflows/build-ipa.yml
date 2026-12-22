@@ -1,12 +1,14 @@
 # Vai em .github/workflows/build-ipa.yml (a ponte não grava dentro de .github; mova com Move-Item, ver LEIA-ME.md)
 name: Gerar o IPA (AltStore e link assinado)
 
-# Compila o app num macOS do GitHub e publica num Release:
-#  - Nobreak.ipa, sem assinatura: o AltStore assina e instala no iPhone (com o Apple ID, sem push);
-#  - Nobreak-assinado.ipa e manifest.plist (1.3): assinado pela sua conta paga (ad hoc, cloud signing com a
-#    chave da API do App Store Connect), com o push da Atividade ao Vivo. Instala pelo link do Worker:
-#    https://nobreak.frx9.com/app (o iPhone precisa estar registrado em Devices). Sem os 4 segredos
-#    (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID), só o da AltStore.
+# Compila o app num macOS do GitHub:
+#  - Nobreak.ipa, sem assinatura, num Release: o AltStore assina e instala no iPhone (com o Apple ID, sem push);
+#  - o do link assinado (1.3): assinado pela sua conta paga (ad hoc, cloud signing com a chave da API do App
+#    Store Connect), com o push da Atividade ao Vivo. Leva dentro o UDID do iPhone, por isso NUNCA vai para o
+#    Release nem para os artefatos, que são públicos: vai para o MinIO do GT-SRV, num endereço secreto
+#    (ferramentas/atualizacao.py). O Bark avisa quando fica pronto e o próprio app se atualiza
+#    (App/Atualizacao.swift). Sem os 5 segredos (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID e
+#    APPS_ENVIO), só o da AltStore.
 
 on:
   push:
@@ -27,9 +29,6 @@ jobs:
     # Imagem com Xcode 27 e o SDK do iOS 27 (a mesma do Adaptador DeWalt)
     runs-on: xcode-27
     timeout-minutes: 50
-    env:
-      # o endereço do Worker (o link de instalação e o manifest apontam para ele)
-      WORKER_URL: ${{ vars.WORKER_URL || 'https://nobreak.frx9.com' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -183,12 +182,15 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPS_ENVIO: ${{ secrets.APPS_ENVIO }}
         run: |
-          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ] || [ -z "$APPLE_TEAM_ID" ]; then
-            echo "Sem os segredos do App Store Connect: so o IPA da AltStore."
-            echo "### Link assinado pulado: faltam os 4 segredos (PUSH-PASSO-A-PASSO.md, passo 2)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          for V in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID APPS_ENVIO; do
+            if [ -z "${!V}" ]; then
+              echo "Sem o segredo $V: so o IPA da AltStore."
+              echo "### Link assinado pulado: falta o segredo $V (LEIA-ME.md, Instalar pelo link assinado)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
           set -euo pipefail
           K="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           printf '%s\n' "$ASC_KEY_P8" > "$K"
@@ -201,6 +203,8 @@ jobs:
             archive 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" archive.log
           APP=build-ah/Nobreak.xcarchive/Products/Applications/Nobreak.app
+          # de onde o app confere se ha versao nova (so o assinado leva isso)
+          python3 ferramentas/atualizacao.py endereco nobreak "$APP"
           # de dentro para fora: a extensao primeiro, depois o app com o push (o export re-assina tudo na
           # nuvem com o certificado de distribuicao e um perfil ad hoc com os iPhones registrados)
           for X in "$APP"/PlugIns/*.appex; do
@@ -221,11 +225,10 @@ jobs:
             -exportOptionsPlist "$RUNNER_TEMP/export.plist" "${AUTH[@]}" 2>&1 | tee export.log
           grep -q "EXPORT SUCCEEDED" export.log
           IPA="$(ls build-ah/export/*.ipa | head -1)"
-          cp "$IPA" Nobreak-assinado.ipa
-          ls -lh Nobreak-assinado.ipa
+          ls -lh "$IPA"
 
           # conferir: perfil ad hoc com iPhone, o push (aps-environment production) e as assinaturas
-          rm -rf ver && mkdir ver && unzip -q Nobreak-assinado.ipa -d ver
+          rm -rf ver && mkdir ver && unzip -q "$IPA" -d ver
           APPV=ver/Payload/Nobreak.app
           security cms -D -i "$APPV/embedded.mobileprovision" > perfil.plist
           codesign -d --entitlements - --xml "$APPV" > ent.plist 2>/dev/null \
@@ -257,47 +260,42 @@ jobs:
               f.write(vence.strftime("%d/%m/%Y") if isinstance(vence, datetime.datetime) else str(vence))
           PY
 
-          # o manifest do link de instalacao (itms-services): o .ipa vem pelo Worker, que busca neste Release
-          VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APPV/Info.plist")"
-          TAG="build-${GITHUB_RUN_NUMBER}" VER="$VER" python3 - <<'PY'
-          import os, plistlib
-          w = os.environ["WORKER_URL"].rstrip("/")
-          m = {"items": [{
-              "assets": [{"kind": "software-package", "url": f"{w}/app/Nobreak.ipa?tag={os.environ['TAG']}"}],
-              "metadata": {"bundle-identifier": "com.gtm.nobreak", "bundle-version": os.environ["VER"],
-                           "kind": "software", "title": "Nobreak"}}]}
-          with open("manifest.plist", "wb") as f:
-              plistlib.dump(m, f)
-          print(open("manifest.plist").read())
-          PY
+          # para o servidor, nunca para o Release (o perfil dentro do IPA tem o UDID do iPhone)
+          python3 ferramentas/atualizacao.py enviar nobreak Nobreak nobreak "$IPA" \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/App/Assets.xcassets/AppIcon.appiconset/icone.png"
 
-      - name: Publicar os .ipa num Release
+      # O IPA assinado ja saiu em Releases publicos (builds 5 e 6), com o UDID dentro. O normal e nao achar mais nada
+      - name: Tirar dos Releases o IPA assinado
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | .tag_name as $t | .assets[] | select(.name == "Nobreak-assinado.ipa" or .name == "manifest.plist") | "\(.id) \($t) \(.name)"' > velhos.txt
+          while read -r ID TAG NOME; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$ID" < /dev/null
+            echo "apagado: $NOME ($TAG)"
+          done < velhos.txt
+
+      - name: Publicar o .ipa da AltStore num Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           TAG="build-${GITHUB_RUN_NUMBER}"
           QUANDO="$(TZ=America/Recife date '+%d/%m/%Y %H:%M')"
-          ARQ=(Nobreak.ipa)
-          NOTA="IPA sem assinatura, gerado em $QUANDO: instale pelo AltStore, que assina com o seu Apple ID."
-          if [ -f Nobreak-assinado.ipa ] && [ -f manifest.plist ]; then
-            ARQ+=(Nobreak-assinado.ipa manifest.plist)
-            NOTA="$NOTA Nobreak-assinado.ipa: assinado pela conta (ad hoc, com o push da Atividade ao Vivo); instale pelo link ${WORKER_URL}/app"
-          fi
-          gh release create "$TAG" "${ARQ[@]}" \
+          gh release create "$TAG" Nobreak.ipa \
             --target "$GITHUB_SHA" --latest \
             --title "Nobreak build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" \
-            --notes "$NOTA"
+            --notes "IPA sem assinatura, gerado em $QUANDO: instale pelo AltStore, que assina com o seu Apple ID."
           ULTIMO="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Nobreak.ipa"
           {
             echo "## Nobreak build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})"
             echo ""
-            if [ -f Nobreak-assinado.ipa ]; then
-              echo "**Link assinado** (com o push da Atividade ao Vivo). No iPhone, abra no Safari:"
-              echo ""
-              echo "    ${WORKER_URL}/app"
-              echo ""
-              echo "O perfil vale ate $(cat vence.txt 2>/dev/null || echo '?'). Depois disso, um build novo renova."
+            if [ "${{ steps.assinado.outcome }}" = success ] && [ -f vence.txt ]; then
+              echo "**Link assinado** (com o push da Atividade ao Vivo): no servidor. O Bark avisa e o proprio app se atualiza."
+              echo "O perfil vale ate $(cat vence.txt). Depois disso, um build novo renova."
               echo ""
             fi
             echo "AltStore (sem push), link fixo:"

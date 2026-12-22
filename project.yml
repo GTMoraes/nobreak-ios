@@ -9,7 +9,7 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.3.1"
+    MARKETING_VERSION: "1.4"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
@@ -63,6 +63,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gtm.nobreak
         PRODUCT_NAME: Nobreak
+        # a atualização pelo próprio app (App/Atualizacao.swift). Se um dia for ao TestFlight, tire: a Apple recusa
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LINK_ASSINADO"
         # só iPhone: o XcodeGen põe "1,2" no alvo por padrão
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
