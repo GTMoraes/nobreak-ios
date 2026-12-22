@@ -88,6 +88,7 @@ app-ios/                          ← esta pasta é o repositório
 ├── Nobreak.entitlements          o push (aps-environment) do link assinado
 ├── .github/workflows/build-ipa.yml   o build (AltStore e link assinado); a ponte grava em
 │                                 PARA-A-PASTA-.github-workflows/ e o Move-Item põe aqui
+├── .github/workflows/reexecutar.yml   executa de novo quando o GitHub não tinha Mac livre
 ├── .gitignore, .gitattributes
 └── ferramentas/                  icone.py; atualizacao.py (1.4): manda o app assinado para o GT-SRV e avisa
                                   no Bark (o mesmo scripts/atualizacao.py do repositório estudio-ios)
@@ -208,6 +209,6 @@ Sobre › **Procurar atualização**). A chave, os eventos e o histórico ficam.
 | Testar agora: "A Apple recusou (400 BadDeviceToken)" | o app foi assinado para outro ambiente: me mande o resumo do build |
 | O link assinado não instala ("Não foi possível instalar") | o iPhone não está em Devices quando o build rodou: registre e rode o build de novo (Actions › Run workflow) |
 | Build: "O link assinado falhou" (vermelho, mas o IPA da AltStore saiu) | copie a linha com `!!!` do passo "Assinar pela sua conta"; se não houver, baixe o artefato `logs` e salve o `export.log` em `app-ios\logs\` |
-| Build: "The job was not acquired by Runner" | faltou Mac no GitHub, não é o código: abra a execução › **Re-run jobs** |
+| Build: "The job was not acquired by Runner" | faltou Mac no GitHub, não é o código. O `reexecutar.yml` pede de novo sozinho, por quase 6 h (para pedir à mão: abra a execução › **Re-run jobs**) |
 | Toquei em Instalar e o ícone não anda | feche o Nobreak pelo seletor de apps e espere; se continuar, toque em Instalar de novo. Não apague o ícone: a chave e os eventos iriam junto |
 | **Build vermelho** no Actions | abra a execução › passo **Resumo dos erros**, ou baixe o artefato `logs` e salve o `xcodebuild.log` em `app-ios\logs\` (essa pasta não sobe ao GitHub); me avise que eu leio de lá |
