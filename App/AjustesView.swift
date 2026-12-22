@@ -332,7 +332,7 @@ struct AjustesView: View {
         } header: {
             Text("Atividade ao Vivo")
         } footer: {
-            Text("Na queda de energia, o Worker começa a atividade pelo push da Apple, com o app fechado e de qualquer lugar, e atualiza bateria, autonomia e consumo até a energia voltar. Precisa do app instalado pelo link assinado (o da AltStore não recebe push). Com ela pronta, a queda não avisa em dobro: o Bark só avisa a queda se a atividade não começar em 1 min.")
+            Text("Na queda de energia, o Worker começa a atividade pelo push da Apple, com o app fechado e de qualquer lugar, e atualiza bateria, autonomia e consumo até a energia voltar. Precisa do app instalado pelo link assinado (o da AltStore não recebe push). Ela aparece sem som: quem toca é o Bark, que avisa a queda mesmo com o iPhone no silencioso.")
         }
     }
 

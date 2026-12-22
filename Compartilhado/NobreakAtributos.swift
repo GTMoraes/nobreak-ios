@@ -49,6 +49,14 @@ enum FmtLA {
         return r > 0 ? "\(h) h \(r) min" : "\(h) h"
     }
 
+    /// Para a ilha, onde cabe pouco: "45 min", "1h12", "2h"
+    static func curta(minutos m: Int) -> String {
+        guard m >= 0 else { return "-" }
+        if m < 60 { return "\(m) min" }
+        let h = m / 60, r = m % 60
+        return r > 0 ? "\(h)h" + (r < 10 ? "0" : "") + "\(r)" : "\(h)h"
+    }
+
     /// "6 min 27 s", "1 h 5 min"
     static func duracao(segundos s: Int) -> String {
         guard s >= 0 else { return "-" }

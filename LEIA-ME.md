@@ -35,6 +35,9 @@ https://nobreak.frx9.com/app) e pelo **AltStore** (IPA sem assinatura, sem push)
   fechado e de qualquer lugar; perto do nobreak o app atualiza também pelo Bluetooth. Só no app do link
   assinado (o da AltStore não recebe push: nele a atividade só aparece com o app aberto). Ajustes ›
   Atividade ao Vivo: ligar e desligar, o tempo na tela, a situação e **Testar agora**.
+- **1.3.1:** a Ilha Dinâmica expandida refeita, sem texto cortado: o título ganhou linha própria, com o
+  tempo na bateria; a autonomia fica curta ("~1h12"); a linha de baixo saiu da curva dos cantos. Na ilha
+  fechada, o relógio cabe também depois de 1 h.
 
 ## Como ele conecta
 

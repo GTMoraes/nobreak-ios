@@ -23,25 +23,25 @@ struct NobreakLiveActivity: Widget {
                 .widgetURL(URL(string: "nobreak://"))
         } dynamicIsland: { context in
             DynamicIsland {
-                // as regiões laterais encostam na curva da ilha: sem margem, o texto sai cortado
+                // A ilha corta os quatro cantos do conteúdo numa curva de ~20 pt (medida no print de 22/12):
+                // tudo fica com a mesma margem dos lados, a linha de baixo também. O título tem linha própria;
+                // na região do centro ele espremia a autonomia ("~1 h 12...").
                 DynamicIslandExpandedRegion(.leading) {
                     Bloco(titulo: "bateria", valor: VisualLA.bateria(context.state),
                           cor: VisualLA.cor(context.state), alinhamento: .leading)
-                        .padding(.leading, 10)
+                        .padding(.leading, VisualLA.margemIlha)
+                        .padding(.top, 2)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Bloco(titulo: context.state.fase == NobreakAtributos.voltou ? "na bateria" : "autonomia",
                           valor: VisualLA.direita(context.state), cor: .primary, alinhamento: .trailing)
-                        .padding(.trailing, 10)
-                }
-                DynamicIslandExpandedRegion(.center) {
-                    Text(VisualLA.titulo(context.state))
-                        .font(.headline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .padding(.trailing, VisualLA.margemIlha)
+                        .padding(.top, 2)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    RodapeIlha(s: context.state, velho: context.isStale)
+                    CorpoIlha(s: context.state, velho: context.isStale)
+                        .padding(.horizontal, VisualLA.margemIlha)
+                        .padding(.bottom, 2)
                 }
             } compactLeading: {
                 HStack(spacing: 3) {
@@ -55,9 +55,12 @@ struct NobreakLiveActivity: Widget {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(VisualLA.cor(context.state))
                 } else {
+                    // 52 pt é o que cabe ao lado da câmera; depois de 1 h ("1:02:45") a letra diminui
                     Text(timerInterval: context.state.desde...Date.distantFuture, countsDown: false)
                         .monospacedDigit()
                         .multilineTextAlignment(.trailing)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .frame(maxWidth: 52, alignment: .trailing)
                         .foregroundStyle(VisualLA.cor(context.state))
                 }
@@ -162,18 +165,38 @@ private struct Bloco: View {
     }
 }
 
-private struct RodapeIlha: View {
+/// Embaixo da bateria e da autonomia: o título com o tempo na bateria, a barra e o rodapé (ou o resumo).
+private struct CorpoIlha: View {
     let s: EstadoLA
     let velho: Bool
 
     var body: some View {
-        if s.fase == NobreakAtributos.voltou {
-            Text(s.resumo ?? "A energia voltou.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-        } else {
-            VStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: VisualLA.icone(s))
+                    .foregroundStyle(VisualLA.cor(s))
+                Text(VisualLA.titulo(s))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .layoutPriority(1)
+                Spacer(minLength: 6)
+                if s.fase != NobreakAtributos.voltou {
+                    // há quanto tempo na bateria, contando sozinho
+                    Text(timerInterval: s.desde...Date.distantFuture, countsDown: false)
+                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: 80, alignment: .trailing)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            if s.fase == NobreakAtributos.voltou {
+                Text(s.resumo ?? "A energia voltou.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            } else {
                 ProgressView(value: VisualLA.fracao(s))
                     .tint(VisualLA.cor(s))
                 HStack(spacing: 6) {
@@ -181,10 +204,9 @@ private struct RodapeIlha: View {
                     Spacer(minLength: 4)
                     if velho || s.semNoticia == true {
                         Image(systemName: "clock")
-                        Text(s.atualizado, style: .time)
+                        Text(s.semNoticia == true ? "sem notícia desde " : "atualizado ") + Text(s.atualizado, style: .time)
                     } else if let fim = s.fim {
-                        Text("até")
-                        Text(fim, style: .time)
+                        Text("até ") + Text(fim, style: .time)
                     }
                 }
                 .font(.caption2)
@@ -199,6 +221,9 @@ private struct RodapeIlha: View {
 // MARK: - textos e cores
 
 enum VisualLA {
+    /// Margem dos lados na ilha expandida, além da do sistema (18 pt).
+    static let margemIlha: CGFloat = 14
+
     static func titulo(_ s: EstadoLA) -> String {
         switch s.fase {
         case NobreakAtributos.voltou: return "Energia voltou"
@@ -236,9 +261,10 @@ enum VisualLA {
     static func direita(_ s: EstadoLA) -> String {
         if s.fase == NobreakAtributos.voltou {
             let seg = Int(s.atualizado.timeIntervalSince(s.desde))
-            return seg > 0 ? FmtLA.duracao(segundos: seg) : "--"
+            guard seg > 0 else { return "--" }
+            return seg < 60 ? "\(seg) s" : FmtLA.curta(minutos: seg / 60)
         }
-        return s.autonomia.map { "~" + FmtLA.duracao(minutos: $0) } ?? "--"
+        return s.autonomia.map { "~" + FmtLA.curta(minutos: $0) } ?? "--"
     }
 
     /// "autonomia ~1 h 10 min · até 11:05"
