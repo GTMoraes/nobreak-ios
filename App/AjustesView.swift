@@ -4,7 +4,6 @@ import UIKit
 struct AjustesView: View {
     @Environment(Nobreak.self) private var nobreak
     @AppStorage("endereco") private var endereco = Pref.enderecoPadrao
-    @AppStorage("avisos") private var avisosLigados = true
     @State private var chaveColada = ""
     @State private var confirmar: Confirmacao? = nil
     @State private var redeEscolhida: RedeVista? = nil
@@ -12,7 +11,6 @@ struct AjustesView: View {
     @State private var reserva = false
     @State private var limites = Ajustes()
     @State private var limitesCarregados = false
-    @State private var permitidos: Bool? = nil
 
     private var perto: Bool { nobreak.conectadoPorBluetooth }
 
@@ -32,7 +30,6 @@ struct AjustesView: View {
             .navigationTitle("Ajustes")
             .telaEscura()
             .confirmar($confirmar)
-            .task { permitidos = await Avisos.permitidos() }
             .onAppear { carregaLimites(forcar: false) }
             .onChange(of: nobreak.ajustes) { _, _ in carregaLimites(forcar: true) }
             .sheet(item: $redeEscolhida) { r in senhaSheet(r) }
@@ -58,7 +55,7 @@ struct AjustesView: View {
         } header: {
             Text("Conexão")
         } footer: {
-            Text("Perto do nobreak, o app usa o Bluetooth (também em segundo plano: é por ele que chegam os avisos do app). Longe, lê pelo Worker.")
+            Text("Perto do nobreak, o app usa o Bluetooth, também em segundo plano. Longe, lê pelo Worker.")
         }
     }
 
@@ -87,7 +84,7 @@ struct AjustesView: View {
                     } else {
                         Button("Trocar a chave") {
                             confirmar = Confirmacao(titulo: "Trocar a chave?",
-                                                    mensagem: "O nobreak e o iPhone passam a usar uma chave nova. Depois, cole a nova no segredo CHAVE do Worker: até lá, a leitura de longe e o Bark param.",
+                                                    mensagem: "O nobreak e o iPhone passam a usar uma chave nova. Depois, cole a nova no segredo CHAVE do Worker: até lá, a leitura de longe e os avisos param.",
                                                     botao: "Trocar") { nobreak.trocarChave() }
                         }
                     }
@@ -229,7 +226,7 @@ struct AjustesView: View {
         } header: {
             Text("Internet (Worker)")
         } footer: {
-            Text("O app lê daqui quando o Bluetooth não alcança. Os avisos de longe vêm pelo Bark.")
+            Text("O app lê daqui quando o Bluetooth não alcança. É o Worker que manda os avisos: os urgentes pelo Bark, os outros por este app.")
         }
     }
 
@@ -281,22 +278,25 @@ struct AjustesView: View {
 
     private var avisos: some View {
         Section {
-            Toggle("Avisos do app", isOn: $avisosLigados)
-            if avisosLigados {
-                ForEach(GrupoAviso.allCases) { g in ToggleAviso(grupo: g) }
+            ForEach(GrupoPush.allCases) { g in TogglePush(grupo: g) }
+            LabeledContent("Situação") {
+                Text(AvisosPush.shared.situacao)
+                    .multilineTextAlignment(.trailing)
             }
-            if permitidos == false {
-                Text("O iOS está bloqueando os avisos do app: Ajustes do iPhone › Notificações › Nobreak.")
-                    .font(.footnote)
-                    .foregroundStyle(Tema.laranja)
+            Button("Testar o aviso do app") {
+                Task { nobreak.aviso = await AvisosPush.shared.testarApp() }
             }
-            Button("Testar o aviso do app") { Avisos.teste() }
-            Button("Aviso de teste pelo nobreak (Bark e app)") { nobreak.testarNoNobreak() }
+            .disabled(!nobreak.temChave)
+            Button("Testar os urgentes (toca pelo Bark)") {
+                Task { nobreak.aviso = await AvisosPush.shared.testarUrgentes() }
+            }
+            .disabled(!nobreak.temChave)
+            Button("Aviso de teste pelo nobreak (o caminho todo)") { nobreak.testarNoNobreak() }
                 .disabled(!nobreak.temChave)
         } header: {
-            Text("Avisos")
+            Text("Avisos do app")
         } footer: {
-            Text("Os do app chegam pelo Bluetooth, com o iPhone perto do nobreak. Fechar o app à força (deslizar para cima) para esses avisos até abrir de novo. O Bark continua avisando sempre, de qualquer lugar.")
+            Text("Estes chegam pelo próprio Nobreak, com o app fechado e de qualquer lugar. Os urgentes (queda, volta, bateria no limite e crítica, sobrecarga, falha interna e nobreak sem resposta) tocam pelo Bark, mesmo no silencioso. Para os do Nobreak passarem no Não Perturbe, libere o app em Ajustes do iPhone › Foco. Se o push não puder sair, o aviso vai pelo Bark; se a internet cair, perto do nobreak ele vem pelo Bluetooth.")
         }
     }
 
@@ -408,17 +408,18 @@ struct AjustesView: View {
     }
 }
 
-/// Liga e desliga um grupo de avisos (guardado no iPhone; a tela atualiza na hora).
-struct ToggleAviso: View {
-    let grupo: GrupoAviso
+/// Liga e desliga um grupo de avisos do app. Fica guardado no iPhone, e o app conta ao Worker, que é quem manda.
+struct TogglePush: View {
+    let grupo: GrupoPush
     @AppStorage private var ligado: Bool
 
-    init(grupo: GrupoAviso) {
+    init(grupo: GrupoPush) {
         self.grupo = grupo
-        _ligado = AppStorage(wrappedValue: grupo.padrao, "aviso." + grupo.rawValue)
+        _ligado = AppStorage(wrappedValue: true, grupo.chave)
     }
 
     var body: some View {
         Toggle(grupo.nome, isOn: $ligado)
+            .onChange(of: ligado) { _, _ in AvisosPush.shared.confere() }
     }
 }

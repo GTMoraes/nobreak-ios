@@ -17,6 +17,7 @@ struct PainelView: View {
                                 bateria(e)
                                 consumo(e)
                             }
+                            .fixedSize(horizontal: false, vertical: true)      // os dois com a altura do maior
                             if e.naBateria { saida(e) }
                             ultimosEventos
                             rodape(e)
@@ -165,60 +166,37 @@ struct PainelView: View {
         .padding(.bottom, 14)
     }
 
-    /// Consumo em W (o "carga" do nobreak): a % fica de apoio, com a barra até a sobrecarga.
+    /// Consumo em W (o "carga" do nobreak): a % fica de apoio, com a barra até 100%.
     private func consumo(_ e: EstadoNobreak) -> some View {
         let limite = nobreak.ajustes?.sobrecarga ?? 80
         let cor = e.carga >= limite ? Tema.vermelho : (e.carga >= limite - 20 ? Tema.laranja : Tema.verde)
-        return Cartao(titulo: "Consumo", icone: "gauge.with.dots.needle.33percent") {
-            Text(e.cargaTexto)
-                .font(.title.weight(.bold).monospacedDigit())
-                .minimumScaleFactor(0.6)
-                .lineLimit(1)
-            Text("\(e.carga)% do nobreak")
-                .font(.caption)
-                .foregroundStyle(Tema.texto2)
-            ProgressView(value: min(Double(e.carga), 100), total: 100)
-                .tint(cor)
-        }
+        return CartaoMedida(
+            titulo: "Consumo", icone: "gauge.with.dots.needle.33percent",
+            valor: e.cargaTexto,
+            linha: "\(e.carga)% do nobreak",
+            fracao: min(Double(e.carga) / 100, 1), cor: cor,
+            // na recarga o nobreak soma o carregador à leitura (visto em 20 e 22/12)
+            nota: e.recarregando && !e.naBateria ? "inclui a recarga" : "sobrecarga em \(limite)%")
     }
 
     /// Carga estimada da bateria (firmware 1.0.4 em diante); antes disso, a tensão.
     private func bateria(_ e: EstadoNobreak) -> some View {
-        Cartao(titulo: "Bateria", icone: iconeBateria(e)) {
-            if let p = e.bateriaPct {
-                let aviso = nobreak.ajustes?.avisoBat ?? 20
-                let cor = e.bateriaBaixa || p <= aviso ? Tema.vermelho : (p <= 40 ? Tema.laranja : Tema.verde)
-                Text("\(p)%")
-                    .font(.title.weight(.bold).monospacedDigit())
-                    .foregroundStyle(e.bateriaBaixa || p <= aviso ? Tema.vermelho : .primary)
-                    .contentTransition(.numericText())
-                if let a = e.autonomiaTexto {
-                    Text(e.naBateria ? "autonomia \(a)" : "se faltar energia: \(a)")
-                        .font(.caption)
-                        .foregroundStyle(Tema.texto2)
-                }
-                if !e.naBateria {
-                    Text(e.recarregando ? "recarregando" : "carregada")
-                        .font(.caption)
-                        .foregroundStyle(Tema.texto2)
-                }
-                ProgressView(value: Double(p), total: 100)
-                    .tint(cor)
-                Text("\(Fmt.n(e.batBanco)) V · estimativa")
-                    .font(.caption2)
-                    .foregroundStyle(Tema.texto2)
-            } else {
-                Text("\(Fmt.n(e.batBanco)) V")
-                    .font(.title.weight(.bold).monospacedDigit())
-                    .foregroundStyle(e.bateriaBaixa ? Tema.vermelho : .primary)
-                Text("\(Fmt.n(e.batUnidade, 2)) V por bateria")
-                    .font(.caption)
-                    .foregroundStyle(Tema.texto2)
-                Text("A porcentagem vem com o firmware 1.0.4")
-                    .font(.caption2)
-                    .foregroundStyle(Tema.texto2)
-            }
+        guard let p = e.bateriaPct else {
+            return CartaoMedida(
+                titulo: "Bateria", icone: iconeBateria(e),
+                valor: "\(Fmt.n(e.batBanco)) V", corValor: e.bateriaBaixa ? Tema.vermelho : .primary,
+                linha: "\(Fmt.n(e.batUnidade, 2)) V por bateria",
+                fracao: nil, cor: Tema.verde,
+                nota: "a % vem no firmware 1.0.4")
         }
+        let noLimite = e.bateriaBaixa || p <= (nobreak.ajustes?.avisoBat ?? 20)
+        let situacao = e.naBateria ? "estimativa" : (e.recarregando ? "recarregando" : "carregada")
+        return CartaoMedida(
+            titulo: "Bateria", icone: iconeBateria(e),
+            valor: "\(p)%", corValor: noLimite ? Tema.vermelho : .primary,
+            linha: e.autonomiaTexto.map { "autonomia \($0)" } ?? "autonomia: calculando",
+            fracao: Double(p) / 100, cor: noLimite ? Tema.vermelho : (p <= 40 ? Tema.laranja : Tema.verde),
+            nota: "\(situacao) · \(Fmt.n(e.batBanco)) V")
     }
 
     private func iconeBateria(_ e: EstadoNobreak) -> String {
@@ -278,6 +256,43 @@ struct PainelView: View {
                 Text(erro).font(.caption).foregroundStyle(Tema.laranja)
             }
         }
+    }
+}
+
+/// Bateria e Consumo, lado a lado no Painel: as mesmas linhas nos dois, para os cartões saírem iguais.
+private struct CartaoMedida: View {
+    let titulo: String
+    let icone: String
+    let valor: String
+    var corValor: Color = .primary
+    let linha: String
+    let fracao: Double?      // nil: sem barra, mas com o lugar dela
+    let cor: Color
+    let nota: String
+
+    var body: some View {
+        Cartao(titulo: titulo, icone: icone, preenche: true) {
+            ZStack(alignment: .leading) {
+                Text("0").hidden()      // segura a altura da linha quando o valor encolhe para caber
+                Text(valor)
+                    .foregroundStyle(corValor)
+                    .contentTransition(.numericText())
+                    .minimumScaleFactor(0.6)
+            }
+            .font(.title.weight(.bold).monospacedDigit())
+            Text(linha)
+                .font(.caption)
+                .foregroundStyle(Tema.texto2)
+                .minimumScaleFactor(0.8)
+            ProgressView(value: fracao ?? 0)
+                .tint(cor)
+                .opacity(fracao == nil ? 0 : 1)
+            Text(nota)
+                .font(.caption2)
+                .foregroundStyle(Tema.texto2)
+                .minimumScaleFactor(0.8)
+        }
+        .lineLimit(1)
     }
 }
 

@@ -49,7 +49,7 @@ final class AtividadeAoVivo {
 
     var permitidaNoSistema: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
-    /// Push pronto: o aviso de queda do próprio app espera a atividade (sem aviso em dobro).
+    /// Push pronto: o app espera o Worker começar a atividade.
     var pushPronto: Bool { temPush && ligada && permitidaNoSistema && ultimoOk != nil }
 
     var situacao: String {
@@ -226,7 +226,7 @@ final class AtividadeAoVivo {
         activity = a
         rodando = true
         aoMudarRodando?(true)
-        Avisos.cancelaQuedaAdiada()
+        Avisos.cancelaQueda()
         tokenAtividade = nil
         tarefaToken?.cancel()
         tarefaToken = Task { [weak self] in

@@ -105,7 +105,22 @@ extension Evento {
         }
     }
 
-    /// Grupo do aviso no app (Ajustes › Avisos do app).
+    /// Toca pelo Bark, mesmo com o iPhone no silencioso; os outros vêm pelo push do app (1.6). A mesma lista do
+    /// worker.js (URGENTES).
+    var urgente: Bool { [2, 3, 4, 6, 11, 13, 16].contains(tipo) }
+
+    /// O que precisa estar ligado em Ajustes para este aviso sair (worker.js, GRUPOS).
+    var gruposPush: [GrupoPush] {
+        switch tipo {
+        case 1: return [.monitor]
+        case 8, 9: return [.rede]
+        case 10: return [.rede, .normal]
+        case 5, 7, 12, 14: return [.normal]
+        default: return []
+        }
+    }
+
+    /// A categoria do evento (o filtro da aba Eventos).
     var grupo: GrupoAviso {
         switch tipo {
         case 2, 3: return .energia
@@ -124,24 +139,24 @@ enum GrupoAviso: String, CaseIterable, Identifiable {
     case energia, bateria, carga, rede, falha, comunicacao, monitor, teste
 
     var id: String { rawValue }
+}
+
+/// Os avisos que vêm pelo push do app (1.6), para ligar e desligar em Ajustes. Os nomes são os que o Worker conhece.
+enum GrupoPush: String, CaseIterable, Identifiable {
+    case versao, semNoticia, rede, normal, monitor
+
+    var id: String { rawValue }
 
     var nome: String {
         switch self {
-        case .energia: return "Queda e volta da energia"
-        case .bateria: return "Bateria no limite e crítica"
-        case .carga: return "Sobrecarga"
+        case .versao: return "Versão nova do app"
+        case .semNoticia: return "Sem notícia do monitor"
         case .rede: return "Tensão da rede baixa ou alta"
-        case .falha: return "Falha interna do nobreak"
-        case .comunicacao: return "Nobreak sem resposta"
+        case .normal: return "O que voltou ao normal"
         case .monitor: return "ESP32 reiniciou"
-        case .teste: return "Aviso de teste"
         }
     }
 
-    var padrao: Bool { self != .monitor }
-
-    var ligado: Bool {
-        get { UserDefaults.standard.object(forKey: "aviso." + rawValue) as? Bool ?? padrao }
-        nonmutating set { UserDefaults.standard.set(newValue, forKey: "aviso." + rawValue) }
-    }
+    var chave: String { "push." + rawValue }
+    var ligado: Bool { UserDefaults.standard.object(forKey: chave) as? Bool ?? true }
 }

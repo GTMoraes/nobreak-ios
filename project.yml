@@ -9,7 +9,7 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.4"
+    MARKETING_VERSION: "1.6"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
@@ -51,6 +51,9 @@ targets:
         NSBluetoothAlwaysUsageDescription: >-
           O app usa o Bluetooth para ler o nobreak direto do ESP32, sem internet,
           e para avisar quando a energia cai.
+        # 1.6: saiu versão nova, o build chama este endereço e o Worker avisa por push quem está na anterior
+        # (ferramentas/atualizacao.py; sem resposta, o aviso vai pelo Bark)
+        AvisoPeloApp: https://nobreak.frx9.com/versao
         # o toque no aviso do Bark abre o app (url=nobreak://)
         CFBundleURLTypes:
           - CFBundleURLName: com.gtm.nobreak

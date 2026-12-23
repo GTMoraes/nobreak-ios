@@ -42,11 +42,12 @@ struct RaizView: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .safeAreaInset(edge: .top, spacing: 0) { FaixaAtualizacao() }
-        // o toque no aviso do Bark abre nobreak://; no de atualização, nobreak://atualizar
+        // o toque num aviso do Bark abre nobreak:// (se for o de versão nova, nobreak://atualizar)
         .onOpenURL { url in if !Atualizacao.shared.abriu(url) { aba = 0 } }
         .onAppear { ligarAtualizacao() }
         .onChange(of: fase) { _, nova in Atualizacao.shared.faseMudou(nova) }
-        .onChange(of: nobreak.pedeAba) { _, nova in
+        // initial: o toque num aviso com o app fechado pede a aba antes de esta tela existir
+        .onChange(of: nobreak.pedeAba, initial: true) { _, nova in
             guard let nova else { return }
             aba = nova
             nobreak.pedeAba = nil
@@ -62,21 +63,30 @@ struct RaizView: View {
     /// Nada aqui precisa terminar antes de o app se fechar. O que muda: fechado, ele não ouve o Bluetooth.
     private func ligarAtualizacao() {
         Atualizacao.shared.avisar = { Nobreak.shared.aviso = $0 }
-        Atualizacao.shared.lembrete = "Depois abra o Nobreak de novo, para os avisos pelo Bluetooth voltarem."
+        Atualizacao.shared.lembrete = "Depois abra o Nobreak de novo, para ele voltar a ouvir o Bluetooth."
         Task { await Atualizacao.shared.procurar() }
     }
 }
 
-/// Avisos locais: mostra também com o app aberto; o toque abre o app.
+/// Os avisos (o push do Worker e a reserva pelo Bluetooth): mostra também com o app aberto; o toque abre o app.
 final class Delegado: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         Avisos.pedePermissao()
+        application.registerForRemoteNotifications()       // 1.6: o código do push, para os avisos do Worker
         // a Atividade ao Vivo: o código de início e as atividades que o push do Worker começa (o iOS
         // abre o app em segundo plano para isso; sem tela, a cena não roda, então começa aqui)
         MainActor.assumeIsolated { AtividadeAoVivo.shared.comeca() }
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        MainActor.assumeIsolated { AvisosPush.shared.recebeuCodigo(deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        MainActor.assumeIsolated { AvisosPush.shared.naoDeu(error) }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -84,9 +94,13 @@ final class Delegado: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
         [.banner, .list, .sound]
     }
 
-    // toque num aviso do app: abre a lista de eventos
+    // o toque: no de versão nova, pede a instalação; no de sem notícia, o Painel; nos outros, a lista de eventos
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
-        await MainActor.run { Nobreak.shared.pedeAba = 2 }
+        let url = (response.notification.request.content.userInfo["url"] as? String).flatMap { URL(string: $0) }
+        await MainActor.run {
+            if let url, Atualizacao.shared.abriu(url) { return }
+            Nobreak.shared.pedeAba = url?.host == "painel" ? 0 : 2
+        }
     }
 }

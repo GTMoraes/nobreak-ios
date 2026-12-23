@@ -130,6 +130,7 @@ final class Nobreak {
         primeiroPlano = ativo
         atualizaAssinatura()
         AtividadeAoVivo.shared.appFicouAtivo(ativo)
+        if ativo { AvisosPush.shared.confere() }
         if ativo, conectadoPorBluetooth { pedeHist() }
     }
 
@@ -333,9 +334,9 @@ final class Nobreak {
             ids.insert(e.id)
             eventos.append(e)
             mudou = true
-            // só os que chegam na hora pelo Bluetooth avisam (os atrasados o Bark já avisou)
+            // quem avisa é o Worker; os que chegam na hora pelo Bluetooth ficam de reserva, para quando a internet cai
             if aoVivo {
-                Avisos.avisa(e, adiarQueda: AtividadeAoVivo.shared.pushPronto)
+                Avisos.reserva(e, instancia: instancia)
                 AtividadeAoVivo.shared.eventoAoVivo(e)
             }
         }
@@ -368,7 +369,7 @@ final class Nobreak {
             guard let self else { return }
             if ok {
                 self.aviso = self.conectadoPorBluetooth
-                    ? "Aviso de teste gerado: chega aqui e no Bark."
+                    ? "Aviso de teste gerado: chega em alguns segundos."
                     : "Pedido mandado pela internet: o nobreak gera o aviso em até 10 s."
             } else if st != 0xFF {
                 self.aviso = Comandos.textoStatus(st)
@@ -498,8 +499,9 @@ final class Nobreak {
         Chaveiro.guarda(hex)
         temChave = true
         Task { await AtividadeAoVivo.shared.registra() }
+        AvisosPush.shared.confere()
         aviso = nova
-            ? "Chave nova gravada no nobreak e no iPhone. Agora copie (Ajustes › Chave) e cole no segredo CHAVE do Worker: até lá, a leitura de longe e o Bark param."
+            ? "Chave nova gravada no nobreak e no iPhone. Agora copie (Ajustes › Chave) e cole no segredo CHAVE do Worker: até lá, a leitura de longe e os avisos param."
             : "O nobreak recebeu a chave do iPhone."
         atualizaInfo()
     }
@@ -509,8 +511,9 @@ final class Nobreak {
         guard t.count == 64, Data(hex: t) != nil else { return false }
         Chaveiro.guarda(t)
         temChave = true
-        // com a chave, o app já se registra no Worker para a Atividade ao Vivo
+        // com a chave, o app já se registra no Worker para a Atividade ao Vivo e os avisos
         Task { await AtividadeAoVivo.shared.registra() }
+        AvisosPush.shared.confere()
         return true
     }
 

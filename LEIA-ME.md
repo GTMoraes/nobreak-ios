@@ -1,7 +1,7 @@
 # App "Nobreak" (iPhone)
 
 Mostra o nobreak KP-594 lido pelo ESP32-C6: entrada, consumo, bateria, saída na bateria, gráfico e
-eventos. SwiftUI com o visual do app Rede (vidro do iOS 26), CoreBluetooth e Swift Charts, sem
+eventos. SwiftUI com o visual do app Rede (vidro do iOS 26) e CoreBluetooth, sem
 dependências. iOS 26 ou mais novo, só iPhone. Desde o 1.3, duas instalações saem do mesmo build no
 GitHub Actions: pelo **link assinado** (assinado pela sua conta paga, com o push da Atividade ao Vivo;
 desde o 1.4 ele avisa e se atualiza) e pelo **AltStore** (IPA sem assinatura, sem push).
@@ -12,7 +12,10 @@ desde o 1.4 ele avisa e se atualiza) e pelo **AltStore** (IPA sem assinatura, se
   quando o nobreak não consegue medir) com a % do nobreak, saída do inversor na bateria, últimos
   eventos.
 - **Gráfico:** 1 h, 6 h, 24 h, 48 h ou 7 d, um registro por minuto: entrada (mínima, média e máxima do
-  minuto, com o limite de baixo tracejado), consumo e bateria, e os minutos na bateria em laranja.
+  minuto, com o limite de baixo tracejado), consumo e bateria, e o tempo na bateria em laranja. Desde o
+  1.5, os três andam juntos: arrastar para os lados percorre as horas (até 7 dias atrás, o que o iPhone
+  guarda), a pinça dá zoom (de 10 min a 7 dias na tela), o toque mostra os valores daquele minuto e
+  **Agora** volta ao vivo. Embaixo, o resumo e os eventos do pedaço que está na tela.
 - **Eventos:** todos, por dia, com filtro (energia, bateria, sobrecarga, rede, falha, comunicação,
   ESP32, teste). Os textos são os mesmos do Bark. O toque num evento abre o Log naquela hora.
 - **Log (1.1):** o log permanente do ESP (firmware 1.0.2 em diante), guardado no iPhone: por dia (setas
@@ -24,8 +27,8 @@ desde o 1.4 ele avisa e se atualiza) e pelo **AltStore** (IPA sem assinatura, se
   mesmo sem internet). Sincroniza com a aba aberta, a cada 30 s, e ao puxar para baixo.
 - **Ajustes:** conexão, chave, Wi-Fi do nobreak (procura as redes pelo ESP), endereço do Worker,
   limites e calibração (fator da entrada, W em 100%, Ah das baterias e aviso de bateria (1.2),
-  bateria crítica, sobrecarga, rede baixa e alta, intervalo), quais avisos o app dá, aviso de teste,
-  janela de manutenção, reiniciar o ESP32.
+  bateria crítica, sobrecarga, rede baixa e alta, intervalo), avisos do app, testes, janela de
+  manutenção, reiniciar o ESP32.
 - **1.2:** textos sem a palavra "carga" (o resumo de notificações do iPhone confundia com a bateria) e
   o evento novo "Bateria em 20%".
 - **Atividade ao Vivo (1.3):** na queda de energia, a tela de bloqueio e a Ilha Dinâmica mostram há
@@ -40,6 +43,24 @@ desde o 1.4 ele avisa e se atualiza) e pelo **AltStore** (IPA sem assinatura, se
   fechada, o relógio cabe também depois de 1 h.
 - **1.4:** o app do link assinado avisa que há versão nova (faixa no alto e Bark) e abre a instalação, sem
   passar pelo Safari. Ver "Atualizar o app".
+- **1.5:** o gráfico que arrasta e dá zoom (acima) e, no Painel, Bateria e Consumo do mesmo tamanho, com as
+  mesmas linhas.
+- **1.6:** os avisos que não são urgentes chegam pelo próprio Nobreak, por push, e saíram do Bark. Ver
+  "Avisos".
+
+## Avisos
+
+Cada aviso vem por um caminho só (1.6, com o `worker.js` novo):
+
+- **Pelo Bark, os urgentes:** queda, volta, bateria no limite e crítica, sobrecarga, falha interna e nobreak
+  sem resposta. Tocam mesmo com o iPhone no silencioso, coisa que a Apple só libera para app com uma
+  autorização especial.
+- **Pelo Nobreak, os outros:** versão nova do app, sem notícia do monitor, tensão da rede baixa ou alta, o que
+  voltou ao normal (sem som), ESP32 reiniciou e os testes. Chegam com o app fechado e de qualquer lugar. Em
+  **Ajustes › Avisos do app** você liga e desliga cada grupo, vê a situação e testa os dois caminhos.
+- **No Não Perturbe**, os do Nobreak só passam se você liberar o app em Ajustes do iPhone › Foco.
+- **Se o push não puder sair** (app da AltStore, avisos bloqueados no iPhone, a Apple recusou), o aviso vai
+  pelo Bark. **Se a internet cair**, perto do nobreak ele vem pelo Bluetooth, 20 s depois.
 
 ## Como ele conecta
 
@@ -47,16 +68,13 @@ desde o 1.4 ele avisa e se atualiza) e pelo **AltStore** (IPA sem assinatura, se
   conexão cair, fica um pedido pendente e o iOS reconecta sozinho quando o ESP volta, também com o app
   em segundo plano.
 - **Em segundo plano**, o app fica assinado só nos eventos (queda, volta, bateria crítica...): cada um
-  acorda o app e vira um aviso do app. Fechar o app à força (deslizar para cima no seletor) para isso
-  até abrir de novo. O Bark avisa sempre, de qualquer lugar.
+  acorda o app, que avisa se o Worker não souber dele em 20 s (a internet caiu). Fechar o app à força
+  (deslizar para cima no seletor) para isso até abrir de novo; os avisos do Worker continuam chegando.
 - **Longe de casa**, com o app aberto e sem Bluetooth há 4 s, lê do Worker (`nobreak.frx9.com`) a cada
   3 s. O ESP manda ao Worker a cada 10 s na rede e a cada 2 s na bateria.
 - **Comandos** que mudam alguma coisa vão assinados com a chave. De longe, só aviso de teste,
   reiniciar e limites (pela fila do Worker; o ESP busca em até 10 s). Wi-Fi, chave e janela de
   manutenção só de perto.
-- Em casa, com o app em segundo plano, o mesmo evento chega duas vezes (app e Bark). Para ficar só com
-  o Bark: Ajustes › Avisos › Avisos do app. Com a Atividade ao Vivo pronta (1.3), o aviso de queda do
-  app espera 20 s e não sai se a atividade aparecer.
 - **Restauração do Bluetooth (1.3):** se o iOS encerrar o app para liberar memória, ele relança o app
   em segundo plano quando o ESP manda um evento, em vez de perder a conexão.
 
@@ -72,10 +90,12 @@ app-ios/                          ← esta pasta é o repositório
 │   ├── Internet.swift            o Worker: estado, eventos, histórico e a fila de comandos
 │   ├── Protocolo.swift           formatos binários (os mesmos do firmware e do Worker) e assinatura
 │   ├── Chaveiro.swift            a chave no Keychain e as preferências
-│   ├── Avisos.swift              notificações do próprio app
+│   ├── AvisosPush.swift          os avisos pelo push do app (1.6): registro no Worker e testes
+│   ├── Avisos.swift              a reserva pelo Bluetooth, para quando a internet cai
 │   ├── Textos.swift              títulos e detalhes dos eventos (os mesmos do Bark)
 │   ├── Tema.swift                o visual do Rede e a formatação (vírgula decimal)
 │   ├── PainelView.swift, GraficoView.swift, EventosView.swift, AjustesView.swift
+│   ├── JanelaGrafico.swift       a conta do gráfico (1.5): o pedaço na tela, os pontos, as escalas
 │   ├── LogBanco.swift            o log no iPhone (SQLite do iOS): guardar, por dia, busca
 │   ├── LogNobreak.swift          sincroniza o log (Bluetooth e Worker)
 │   ├── LogView.swift             a aba Log
@@ -90,8 +110,9 @@ app-ios/                          ← esta pasta é o repositório
 │                                 PARA-A-PASTA-.github-workflows/ e o Move-Item põe aqui
 ├── .github/workflows/reexecutar.yml   executa de novo quando o GitHub não tinha Mac livre
 ├── .gitignore, .gitattributes
-└── ferramentas/                  icone.py; atualizacao.py (1.4): manda o app assinado para o GT-SRV e avisa
-                                  no Bark (o mesmo scripts/atualizacao.py do repositório estudio-ios)
+└── ferramentas/                  icone.py; atualizacao.py (1.4): manda o app assinado para o GT-SRV e avisa.
+                                  É o scripts/atualizacao.py do estudio-ios com um passo a mais (1.6): se o
+                                  push do próprio app avisou, o Bark não sai
 ```
 
 Formatos e comandos em `..\PROTOCOLO.md`. O código foi escrito sem Mac: o primeiro build no GitHub
@@ -143,12 +164,13 @@ Se o Safari não abrir o `altstore://`: baixe o `Nobreak.ipa` em Releases pelo S
    - **Pelo botão da placa (mais simples):** aperte o botão **BOOT** da placa por 3 s (o LED pisca roxo),
      toque em **Gerar uma chave e mandar ao nobreak** e depois em **Copiar a chave**. No Safari do iPhone,
      dash.cloudflare.com › Workers & Pages › `nobreak` › Settings › Variables and Secrets › `CHAVE` ›
-     editar, cole e salve (Deploy). Até colar, a leitura de longe e o Bark param; os eventos ficam
-     guardados no ESP e chegam depois. Se passar de 5 min, o vigia manda um "sem notícia" no Bark.
+     editar, cole e salve (Deploy). Até colar, a leitura de longe e os avisos param; os eventos ficam
+     guardados no ESP e chegam depois. Se passar de 5 min, o vigia manda um "sem notícia".
    - **Colando a chave do passo 2 do `PASSO-A-PASSO.md`**, se ela estiver à mão no iPhone. Não muda nada
      no Worker.
-4. **Ajustes › Avisos:** quais avisos o app dá. **Testar o aviso do app** confere as notificações, e
-   **Aviso de teste pelo nobreak** faz o caminho inteiro (ESP, app e Bark).
+4. **Ajustes › Avisos do app:** a situação deve dizer **Prontos: chegam por aqui**. **Testar o aviso do app**
+   manda um push, **Testar os urgentes** toca pelo Bark e **Aviso de teste pelo nobreak** faz o caminho todo
+   (ESP, Worker e app).
 5. **Ajustes › Chave › Copiar o link da página:** o endereço da página de longe, para abrir em qualquer
    navegador (ele guarda o acesso).
 
@@ -182,13 +204,13 @@ git commit -m "o que mudou"
 git push
 ```
 
-Em 10 a 15 min o **Bark** avisa. Toque no aviso: o Nobreak abre e o iPhone pergunta se quer instalar. Sem
-o aviso dá no mesmo: ao abrir, o app confere e mostra a faixa "Atualização disponível" (ou Ajustes ›
-Sobre › **Procurar atualização**). A chave, os eventos e o histórico ficam.
+Em 10 a 15 min o **Nobreak** avisa (até o 1.5, quem avisa é o Bark). Toque no aviso: o app abre e o iPhone
+pergunta se quer instalar. Sem o aviso dá no mesmo: ao abrir, o app confere e mostra a faixa "Atualização
+disponível" (ou Ajustes › Sobre › **Procurar atualização**). A chave, os eventos e o histórico ficam.
 
 - O iPhone sempre pergunta: nenhum app se atualiza calado.
 - Depois da resposta o app se fecha, porque no iOS 26 a instalação fica parada com ele aberto. **Abra de
-  novo quando o ícone terminar**: fechado, ele não ouve o Bluetooth (o Bark avisa do mesmo jeito).
+  novo quando o ícone terminar**: fechado, ele não ouve o Bluetooth (os avisos chegam do mesmo jeito).
 - O da AltStore não tem isso: baixe o IPA de novo pelo link fixo.
 
 ## Se algo não funcionar
@@ -199,7 +221,9 @@ Sobre › **Procurar atualização**). A chave, os eventos e o histórico ficam.
 | "O Worker não aceitou a chave" | a chave do app é diferente da `CHAVE` do Worker |
 | "assinatura errada" ao mandar um comando | a chave do app é diferente da do ESP (`chave` no monitor USB mostra a do ESP) |
 | "comando repetido" | relógio do iPhone atrasado: o ESP só aceita comandos com número crescente |
-| Avisos do app não chegam | app fechado à força, Foco ou Não Perturbe, ou notificações desligadas em Ajustes do iPhone › Nobreak |
+| Avisos do app não chegam | Ajustes › Avisos do app › **Situação** diz o motivo, e **Testar o aviso do app** mostra a resposta da Apple. Se o teste chega e os outros não: Foco ou Não Perturbe (libere o Nobreak em Ajustes do iPhone › Foco) |
+| Avisos do app: "O Worker ainda é o antigo" | cole o `worker.js` novo na Cloudflare; o app registra sozinho quando você abrir de novo |
+| Os avisos menores continuam no Bark | o Worker não achou nenhum iPhone pronto: veja a **Situação**, como acima |
 | AltStore recusa instalar | com Apple ID gratuito, o AltStore só mantém 3 apps ativos e renova a cada 7 dias |
 | Log vazio, "O Worker ainda não tem o log" | cole o `worker.js` do 1.0.2 (ou mais novo) no painel da Cloudflare |
 | Log: "O firmware da placa é anterior ao 1.0.3" | grave o 1.0.3 na placa (pelo Bluetooth só a partir dele; o Worker continua mandando tudo) |

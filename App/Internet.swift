@@ -120,24 +120,44 @@ enum Internet {
         }
     }
 
+    /// O Worker já tem este evento? Então ele já avisou (pelo Bark ou pelo push do app).
+    static func temEvento(_ id: UInt32, instancia: UInt32, chave: Data) async throws -> Bool {
+        let j = try await json(pedido("eventos", chave: chave, consulta: [URLQueryItem(name: "desde", value: String(id - 1))]))
+        guard let i = j["instancia"] as? NSNumber, instancia == 0 || i.uint32Value == instancia else { return false }
+        return (j["eventos"] as? [[String: Any]] ?? []).contains { ($0["id"] as? NSNumber)?.uint32Value == id }
+    }
+
     /// Atividade ao Vivo (1.3): conta ao Worker o código de início, a atividade da vez, o fim e os ajustes.
-    /// ts(8, ms) | json | HMAC-SHA256(chave, "NBL1" + ts + json)
     static func registraLA(_ j: [String: Any], chave: Data) async throws -> [String: Any] {
+        try await registra("la", "NBL1", j, chave: chave)
+    }
+
+    /// Avisos pelo app (1.6): conta ao Worker o código do push, o que está desligado em Ajustes e a build.
+    static func registraAviso(_ j: [String: Any], chave: Data) async throws -> [String: Any] {
+        try await registra("aviso", "NBA1", j, chave: chave)
+    }
+
+    /// ts(8, ms) | json | HMAC-SHA256(chave, prefixo + ts + json)
+    private static func registra(_ caminho: String, _ prefixo: String, _ j: [String: Any],
+                                 chave: Data) async throws -> [String: Any] {
         guard let base = Pref.enderecoURL else { throw ErroApp("O endereço do Worker não é válido.") }
         var corpo = Data()
         corpo.p64(UInt64(Date().timeIntervalSince1970 * 1000))
         corpo.append(try JSONSerialization.data(withJSONObject: j))
-        var assinar = Data("NBL1".utf8)
+        var assinar = Data(prefixo.utf8)
         assinar.append(corpo)
         corpo.append(Data(HMAC<SHA256>.authenticationCode(for: assinar, using: SymmetricKey(data: chave))))
-        var r = URLRequest(url: base.appendingPathComponent("la"))
+        var r = URLRequest(url: base.appendingPathComponent(caminho))
         r.httpMethod = "POST"
         r.httpBody = corpo
         r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         let (d, resp) = try await sessao.data(for: r)
         let cod = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let o = ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any]) ?? [:]
-        if cod == 404 { throw ErroApp("O Worker ainda não tem a Atividade ao Vivo: cole o worker.js novo.") }
+        // o Worker antigo não conhece a rota e pede o token de leitura
+        if cod == 404 || (cod == 401 && (o["erro"] as? String) == "token") {
+            throw ErroApp("O Worker ainda é o antigo: cole o worker.js novo na Cloudflare.")
+        }
         if cod == 401 { throw ErroApp("O Worker não aceitou a chave: a CHAVE dele é outra.") }
         guard cod == 200 else { throw ErroApp((o["erro"] as? String) ?? "O Worker respondeu \(cod).") }
         return o

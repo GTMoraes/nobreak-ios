@@ -28,6 +28,8 @@ enum Tema {
 struct Cartao<Conteudo: View>: View {
     var titulo: String?
     var icone: String?
+    /// Lado a lado com outro: o vidro vai até a altura do maior.
+    var preenche = false
     @ViewBuilder var conteudo: Conteudo
 
     var body: some View {
@@ -40,7 +42,7 @@ struct Cartao<Conteudo: View>: View {
             conteudo
         }
         .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: preenche ? .infinity : nil, alignment: .topLeading)
         .glassEffect(.regular, in: .rect(cornerRadius: 24))
     }
 }

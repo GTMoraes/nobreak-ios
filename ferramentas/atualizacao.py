@@ -11,7 +11,8 @@ Secret APPS_ENVIO (gerado por scripts/preparar-apps.py, do repositório estudio-
       Antes de assinar: grava no Info.plist de onde o app confere se há versão nova. Só o app assinado leva isso; no da
       AltStore a atualização pelo app nem aparece.
   python3 atualizacao.py enviar <pasta> <nome> <esquema> <arquivo.ipa> [endereço do ícone]
-      Manda o IPA, o manifest e a página de instalação e, por último, o versao.json; confere pela internet e avisa no Bark.
+      Manda o IPA, o manifest e a página de instalação e, por último, o versao.json; confere pela internet e avisa: pelo
+      push do próprio app, se ele tiver isso (AvisoPeloApp no Info.plist), ou no Bark.
 """
 import datetime, html, json, os, plistlib, re, subprocess, sys, time, urllib.error, urllib.request, zipfile
 
@@ -127,6 +128,23 @@ a.b{{display:block;text-align:center;background:#d97757;color:#fff;text-decorati
 """
 
 
+def pelo_app(url):
+    """O próprio app avisa? Quem responde é o servidor dele: confere o versao.json no endereço que o app registrou e manda o
+    push. Só o "ok" dele dispensa o Bark."""
+    if not url:
+        return False
+    try:
+        resp, corpo = pedir("POST", url, b"", {"Content-Type": "application/json"}, 3)
+        r = json.loads(corpo) if resp.status == 200 else {"erro": f"o servidor respondeu {resp.status}"}
+    except (SystemExit, ValueError):
+        r = {"erro": "o servidor não respondeu"}
+    if r.get("ok") is True:
+        print(f"aviso pelo push do próprio app: {r.get('avisados', 0)} iPhone(s)")
+        return True
+    print(f"o push do app não avisou ({r.get('erro', 'sem motivo')}): vai pelo Bark")
+    return False
+
+
 def enviar(pasta, nome, esquema, ipa, icone=""):
     leitura, envio, bark = secret()
     base = f"{leitura}/{pasta}"
@@ -166,6 +184,8 @@ def enviar(pasta, nome, esquema, ipa, icone=""):
         sys.exit(f"!!! o aviso de versão nova não ficou gravado ({resp.status})")
     print("no servidor e conferido")
 
+    if not primeira and pelo_app(d.get("AvisoPeloApp")):
+        return
     if not bark:
         print("sem o Bark no secret: ninguém é avisado")
         return

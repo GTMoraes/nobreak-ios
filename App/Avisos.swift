@@ -1,49 +1,60 @@
 import Foundation
+import UIKit
 import UserNotifications
 
-/// Avisos do próprio app (notificação local, sem push da Apple: funciona pelo AltStore).
-/// Chegam pelo Bluetooth, com o app em segundo plano: o iOS acorda o app quando o ESP manda um evento.
-/// Fora de casa, quem avisa é o Bark (pelo Worker).
+/// Quem avisa é o Worker: os urgentes pelo Bark, que toca no silencioso, e os outros pelo push do próprio Nobreak
+/// (AvisosPush). Aqui fica a reserva para quando a internet cai junto: perto do nobreak o evento chega pelo Bluetooth, e o
+/// app avisa se o Worker não souber dele em 20 s.
 enum Avisos {
-    static var ligados: Bool {
-        get { UserDefaults.standard.object(forKey: "avisos") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "avisos") }
-    }
-
     static func pedePermissao() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    /// `adiarQueda` (1.3): com a Atividade ao Vivo por push pronta, o aviso de queda espera 20 s; se a
-    /// atividade chegar antes (ela já avisa), este aviso é cancelado e não sai em dobro.
-    static func avisa(_ e: Evento, adiarQueda: Bool = false) {
-        guard ligados, e.grupo.ligado else { return }
+    private static let espera: TimeInterval = 20
+
+    /// O aviso de queda que ainda está esperando.
+    @MainActor private static var queda: String?
+
+    /// Evento que acabou de chegar pelo Bluetooth (o iOS acorda o app também em segundo plano).
+    @MainActor static func reserva(_ e: Evento, instancia: UInt32) {
+        guard e.urgente || e.gruposPush.allSatisfy(\.ligado) else { return }
         let c = UNMutableNotificationContent()
         c.title = e.titulo
         c.body = e.detalhe
         c.sound = .default
         c.threadIdentifier = "nobreak"
-        c.userInfo = ["evento": Int(e.id)]
-        let adia = adiarQueda && e.tipo == 2
-        let r = UNNotificationRequest(identifier: adia ? idQuedaAdiada : "evento-\(e.id)", content: c,
-                                      trigger: adia ? UNTimeIntervalNotificationTrigger(timeInterval: 20, repeats: false) : nil)
-        UNUserNotificationCenter.current().add(r)
+        let id = "evento-\(e.id)"       // o mesmo do push do Worker: se os dois chegarem, fica um só na tela
+        let centro = UNUserNotificationCenter.current()
+        guard let k = Chaveiro.chave else {
+            // sem a chave o app não fala com o Worker: avisa já
+            centro.add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
+            return
+        }
+        // fica marcado para daqui a 20 s, mesmo que o iOS suspenda o app; se o Worker já tiver o evento, sai da fila
+        centro.add(UNNotificationRequest(identifier: id, content: c,
+                                         trigger: UNTimeIntervalNotificationTrigger(timeInterval: espera, repeats: false)))
+        if e.tipo == 2 { queda = id }
+        Task { @MainActor in
+            let tarefa = UIApplication.shared.beginBackgroundTask(withName: "nobreak-reserva", expirationHandler: nil)
+            defer { UIApplication.shared.endBackgroundTask(tarefa) }
+            // o ESP manda o evento na hora e, se falhar, de novo em 10 s. Em segundo plano o iOS dá ~30 s ao todo
+            let fim = Date().addingTimeInterval(13)
+            repeat {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if e.tipo == 2, queda != id { return }
+                if (try? await Internet.temEvento(e.id, instancia: instancia, chave: k)) == true {
+                    centro.removePendingNotificationRequests(withIdentifiers: [id])
+                    return
+                }
+            } while Date() < fim
+        }
     }
 
-    static let idQuedaAdiada = "queda-adiada"
-
-    /// A Atividade ao Vivo chegou: o aviso de queda que estava esperando não sai.
-    static func cancelaQuedaAdiada() {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [idQuedaAdiada])
-    }
-
-    static func teste() {
-        let c = UNMutableNotificationContent()
-        c.title = "Teste de aviso"
-        c.body = "Os avisos do app estão chegando."
-        c.sound = .default
-        c.threadIdentifier = "nobreak"
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "teste", content: c, trigger: nil))
+    /// A Atividade ao Vivo da queda apareceu: a reserva não precisa sair.
+    @MainActor static func cancelaQueda() {
+        guard let id = queda else { return }
+        queda = nil
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
     }
 
     static func permitidos() async -> Bool? {

@@ -23,7 +23,7 @@ struct EventosView: View {
                                     ForEach(dia.eventos) { e in
                                         // toque: abre o log na hora do evento
                                         Button {
-                                            abreNoLog(e)
+                                            Self.abreNoLog(e, nobreak)
                                         } label: {
                                             LinhaEvento(e: e)
                                                 .contentShape(.rect)
@@ -62,7 +62,7 @@ struct EventosView: View {
     }
 
     /// Abre a aba Log no dia e na hora do evento (sem hora: busca a linha dele).
-    private func abreNoLog(_ e: Evento) {
+    static func abreNoLog(_ e: Evento, _ nobreak: Nobreak) {
         LogNobreak.shared.foco = FocoLog(data: e.data, texto: "[evento] #\(e.id) ")
         nobreak.pedeAba = 4
     }
